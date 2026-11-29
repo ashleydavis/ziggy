@@ -15,4 +15,6 @@ wait_for_text event-log "task-completed hello-long-2 succeeded" 60
 wait_for_text event-log "task-completed hello-long-3 succeeded" 60
 expect_text_absent event-log "task-completed hello-long-2 failed Cancelled"
 expect_text_absent event-log "task-completed hello-long-3 failed Cancelled"
+wait_for_text jobs "(finished)"
+click clear-jobs
 wait_for_empty jobs

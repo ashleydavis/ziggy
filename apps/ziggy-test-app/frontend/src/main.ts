@@ -1,6 +1,6 @@
 import type { IJsonValue, IMenuEvent } from "ziggy";
 import { formatConfigProblem, formatPingReply, formatSettingValue, IPingReply } from "./lib/format-reply";
-import { applyJobProgress, applyTaskCompleted, emptyJobList, IJobList, IJobProgressEvent } from "./lib/job-list";
+import { applyJobProgress, applyTaskCompleted, clearFinishedJobs, emptyJobList, IJobList, IJobProgressEvent } from "./lib/job-list";
 import { makeLargePayload } from "./lib/large-payload";
 import { crc32 } from "./lib/crc32";
 import { ITestCommand, performDropFileCommand, performInsertCommand, performTestCommand, performViewportCommand, testResultToJson } from "./lib/test-commands";
@@ -128,7 +128,7 @@ function renderJobs(): void {
     list.textContent = "";
     for (const job of jobList.jobs) {
         const item = document.createElement("li");
-        item.textContent = `${job.name}: ${job.progressMessage ?? ""}`;
+        item.textContent = `${job.name}${job.finished ? " (finished)" : ""}: ${job.progressMessage ?? ""}`;
         list.appendChild(item);
     }
 }
@@ -194,6 +194,13 @@ function startTasks(): void {
                 job: jobTag(`Many job ${index}`, source),
             });
         }
+    });
+    // A finished job stays in the list until this button clears it. The Android smoke job of CI run 46063440409 failed
+    // 3-long-task-with-children with "jobs never showed Long job": the slow emulator showed the task's events late, the
+    // three-second task and its job were over before the scenario first read the list, and the list was empty.
+    element("clear-jobs").addEventListener("click", () => {
+        jobList = clearFinishedJobs(jobList);
+        renderJobs();
     });
     element("cancel-source").addEventListener("click", () => {
         window.ziggy.cancelTasks("long-source");

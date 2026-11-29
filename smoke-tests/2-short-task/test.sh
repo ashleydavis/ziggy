@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# A short task sends its output text and a progress event, completes, and its job goes away.
+# A short task sends its output text and a progress event, completes, and its job is shown as finished and goes once cleared.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/common.sh"
 
@@ -16,4 +16,6 @@ case "$event_log" in
         fail "no job-progress event in the event log: $event_log"
         ;;
 esac
+wait_for_text jobs "(finished)"
+click clear-jobs
 wait_for_empty jobs

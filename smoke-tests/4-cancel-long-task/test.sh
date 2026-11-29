@@ -22,4 +22,6 @@ fi
 if [ "$steps_later" -ge 200 ]; then
     fail "the cancelled task ran to its end ($steps_later steps)"
 fi
+wait_for_text jobs "(finished)"
+click clear-jobs
 wait_for_empty jobs

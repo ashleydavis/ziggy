@@ -1,6 +1,7 @@
 //
-// Keeps the running list of jobs from the job-progress events tasks send, the way the real frontend does: a task
-// that reports a job id counts towards that job, and the job is dropped when the last task carrying its id completes.
+// Keeps the list of jobs from the job-progress events tasks send: a task that reports a job id counts towards that job,
+// and the job is marked finished when the last task carrying its id completes. A finished job stays in the list until it
+// is cleared, so a smoke test that reads the list late on a slow device still finds the job it ran.
 //
 
 //
@@ -52,6 +53,9 @@ export interface IJob {
 
     // The latest thing the job reported it was doing.
     progressMessage?: string;
+
+    // Whether the last task carrying the job's id has completed.
+    finished: boolean;
 }
 
 //
@@ -92,6 +96,7 @@ export function applyJobProgress(list: IJobList, taskId: string, event: IJobProg
                     cancelSource: event.job.cancelSource,
                     startedAt: event.startedAt,
                     progressMessage: event.progressMessage,
+                    finished: false,
                 },
             ],
             taskJobIds,
@@ -104,7 +109,7 @@ export function applyJobProgress(list: IJobList, taskId: string, event: IJobProg
 }
 
 //
-// Applies the completion of a task. The job the task reported is dropped when no other task still carries its id.
+// Applies the completion of a task. The job the task reported is marked finished when no other task still carries its id.
 //
 export function applyTaskCompleted(list: IJobList, taskId: string): IJobList {
     const jobId = list.taskJobIds[taskId];
@@ -115,7 +120,17 @@ export function applyTaskCompleted(list: IJobList, taskId: string): IJobList {
     delete taskJobIds[taskId];
     const stillCarried = Object.values(taskJobIds).includes(jobId);
     return {
-        jobs: stillCarried ? list.jobs : list.jobs.filter(job => job.id !== jobId),
+        jobs: stillCarried ? list.jobs : list.jobs.map(job => job.id === jobId ? { ...job, finished: true } : job),
         taskJobIds,
+    };
+}
+
+//
+// Drops the finished jobs and keeps the running ones, for the button that clears the list.
+//
+export function clearFinishedJobs(list: IJobList): IJobList {
+    return {
+        jobs: list.jobs.filter(job => !job.finished),
+        taskJobIds: list.taskJobIds,
     };
 }
