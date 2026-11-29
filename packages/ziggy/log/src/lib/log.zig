@@ -210,6 +210,8 @@ pub const ConsoleLog = struct {
     debug_enabled: bool = false,
     // When true, the output of tools is written.
     tools_enabled: bool = false,
+    // Called with every line written to this log, whether or not its level is shown on the console, or null for none.
+    on_log: ?*const fn (line: ILogLine) void = null,
 
     //
     // Makes a console log that shows no verbose, debug or tool lines.
@@ -274,6 +276,9 @@ pub const ConsoleLog = struct {
     // Writes a line to the stream its level goes to, when its option is on.
     //
     pub fn writeLine(self: *const ConsoleLog, line: ILogLine) void {
+        if (self.on_log) |on_log| {
+            on_log(line);
+        }
         // A log function is given no allocator, so the line is built with one made for the call.
         var thread_allocator: ThreadAllocator = .init;
         defer thread_allocator.deinit();

@@ -1104,6 +1104,7 @@ fn mainThread(given: MainStart) void {
         .arguments = start_data.arguments,
         .failure = null,
     };
+    main_services.console_log.on_log = app.on_log;
     if (app.name) |name| {
         const app_names: config_state.platform.AppNames = .{ .name = name, .title = app.title orelse name };
         main_services.config_path = config_path.appConfigPath(start_arena, app_names, std.mem.span(config.data_dir)) catch |err| {

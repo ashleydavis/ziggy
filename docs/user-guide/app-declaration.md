@@ -47,6 +47,7 @@ The fields of `ziggy.core.App`:
 | `ui_files` | Yes | The files of the app's built frontend, `&ui.files` from the `ui-files` module the build makes. |
 | `ui_query` | No | A function that gives the query the native app adds to the frontend's address, so the frontend's first render already holds what the backend tells it at start-up. |
 | `on_task_end`, `on_task_event` | No | Functions told of every task that ends and every event a task sends. |
+| `on_log` | No | A function called with every line the main thread's log writes, `fn (line: ziggy.log.ILogLine) void`. It takes no standard arguments: a log function is given none. |
 | `on_create` | No | A function called once when the backend is created, before any message or task reaches the app, so the app can make what its handlers and tasks need. See [When the backend is created](#when-the-backend-is-created). |
 | `on_destroy` | No | A function called twice when the backend is destroyed, so the app can stop its own threads and then free its own resources. See [When the backend is destroyed](#when-the-backend-is-destroyed). |
 

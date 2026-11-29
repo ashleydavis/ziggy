@@ -5,6 +5,7 @@
 //
 
 const std = @import("std");
+const logging = @import("log");
 const build_options = @import("build_options");
 const types = @import("types.zig");
 const handlers = @import("handlers.zig");
@@ -57,6 +58,9 @@ pub const RegisteredApp = struct {
     // Called on the main thread when a task has sent an event, after the frontend has been told. The values are valid only during
     // the call.
     on_task_event: ?OnTaskEvent = null,
+    // Called with every line the main thread's log writes, including the lines workers and the frontend send it, before the line is
+    // written. The line is valid only during the call.
+    on_log: ?*const fn (line: logging.ILogLine) void = null,
     // Gives the query text the native app appends to the address of the frontend, after the question mark, so the frontend's
     // first render already holds what the app tells it at start-up. Null for an app whose frontend needs no query. See `UiQuery`.
     ui_query: ?UiQuery = null,
@@ -176,6 +180,10 @@ const app_fields = [_]AppField{
         .required = false,
     },
     .{
+        .name = "on_log",
+        .required = false,
+    },
+    .{
         .name = "ui_query",
         .required = false,
     },
@@ -199,7 +207,7 @@ const app_fields = [_]AppField{
 //   .actions          optional: the app's actions, a []const ziggy.action.Action (see action.zig), checked when the app is built
 //   .ui_files         the files of the app's bundled frontend
 //   .backgrounds      optional: the window background colours for each theme (see theme.Backgrounds)
-//   .on_task_end, .on_task_event, .on_create, .on_destroy, .ui_query   optional, as RegisteredApp describes them
+//   .on_task_end, .on_task_event, .on_log, .on_create, .on_destroy, .ui_query   optional, as RegisteredApp describes them
 //
 // Every field and every handler is checked when the app is built: a field App does not know, a missing one or a handler of the wrong
 // type fails the build with a message that names it. Ziggy's build exports the C interface and the Android entry points for the
@@ -219,7 +227,7 @@ pub fn App(comptime definition: anytype) RegisteredApp {
         }
         for (@typeInfo(Definition).@"struct".fields) |field| {
             if (!isAppField(field.name)) {
-                @compileError("ziggy.core.App: there is no field \"" ++ field.name ++ "\". The fields are messages, tasks, menu, actions, backgrounds, ui_files, on_task_end, on_task_event, on_create, on_destroy, ui_query.");
+                @compileError("ziggy.core.App: there is no field \"" ++ field.name ++ "\". The fields are messages, tasks, menu, actions, backgrounds, ui_files, on_task_end, on_task_event, on_log, on_create, on_destroy, ui_query.");
             }
         }
         for (app_fields) |field| {
@@ -242,6 +250,7 @@ pub fn App(comptime definition: anytype) RegisteredApp {
         .ui_files = definition.ui_files,
         .on_task_end = if (@hasField(Definition, "on_task_end")) definition.on_task_end else null,
         .on_task_event = if (@hasField(Definition, "on_task_event")) definition.on_task_event else null,
+        .on_log = if (@hasField(Definition, "on_log")) definition.on_log else null,
         .on_create = if (@hasField(Definition, "on_create")) definition.on_create else null,
         .on_destroy = if (@hasField(Definition, "on_destroy")) definition.on_destroy else null,
         .ui_query = if (@hasField(Definition, "ui_query")) definition.ui_query else null,

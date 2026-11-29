@@ -300,3 +300,42 @@ test "a console log writes a long tool output, event and error chain whole" {
     log.exception("Something failed", errors.throwErrorWithCause("{s}", .{longText[0..12000]}));
     try std.testing.expectEqualStrings(try std.mem.concat(allocator, u8, &.{ "Something failed\nError: ", longText[0..12000], "\nCaused by:\nError: ", longText[0..12000], "\n" }), stderr_capture.written());
 }
+
+// The lines the on_log test's function was called with, in order.
+var on_log_messages: [4][]const u8 = undefined;
+
+// How many lines the on_log test's function has been called with.
+var on_log_count: usize = 0;
+
+//
+// The on_log test's function: records the line's message.
+//
+fn recordOnLog(line: logging.ILogLine) void {
+    on_log_messages[on_log_count] = line.message;
+    on_log_count += 1;
+}
+
+test "a console log calls on_log with every line, including the ones its options leave off the console" {
+    var stdout_capture = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer stdout_capture.deinit();
+    var stderr_capture = std.Io.Writer.Allocating.init(std.testing.allocator);
+    defer stderr_capture.deinit();
+    logging.console.setCapture(&stdout_capture.writer, &stderr_capture.writer);
+    defer logging.console.setCapture(null, null);
+    on_log_count = 0;
+    var console_log: logging.ConsoleLog = .{
+        .on_log = recordOnLog,
+    };
+    const log = console_log.ilog();
+    log.info("info message");
+    log.verbose("verbose message");
+    log.debug("debug message");
+    log.err("error message");
+    try std.testing.expectEqual(@as(usize, 4), on_log_count);
+    try std.testing.expectEqualStrings("info message", on_log_messages[0]);
+    try std.testing.expectEqualStrings("verbose message", on_log_messages[1]);
+    try std.testing.expectEqualStrings("debug message", on_log_messages[2]);
+    try std.testing.expectEqualStrings("error message", on_log_messages[3]);
+    try std.testing.expectEqualStrings("info message\n", stdout_capture.written());
+    try std.testing.expectEqualStrings("error message\n", stderr_capture.written());
+}
