@@ -8,10 +8,15 @@ const task_queue_types = ziggy.task_queue.types;
 // Fails unless the JSON text the message encodes to holds the same JSON as what the TypeScript sends, key order aside (a JSON object
 // has none).
 //
-fn expectSameJson(arena: std.mem.Allocator, typescript_sends: []const u8, message: anytype) !void {
-    const encoded = try messages.encode(arena, message);
-    const expected = try std.json.parseFromSliceLeaky(std.json.Value, arena, typescript_sends, .{});
-    const actual = try std.json.parseFromSliceLeaky(std.json.Value, arena, encoded, .{});
+fn expectSameJson(allocator: std.mem.Allocator, typescript_sends: []const u8, message: anytype) !void {
+    const encoded = try messages.encode(allocator, message);
+    defer allocator.free(encoded);
+    var expected_parsed = try std.json.parseFromSlice(std.json.Value, allocator, typescript_sends, .{});
+    defer expected_parsed.deinit();
+    var actual_parsed = try std.json.parseFromSlice(std.json.Value, allocator, encoded, .{});
+    defer actual_parsed.deinit();
+    const expected = expected_parsed.value;
+    const actual = actual_parsed.value;
     if (!jsonEqual(expected, actual)) {
         std.debug.print("expected {s}\nencoded  {s}\n", .{ typescript_sends, encoded });
         return error.NotTheSameJson;
@@ -59,43 +64,41 @@ fn jsonEqual(a: std.json.Value, b: std.json.Value) bool {
 }
 
 test "execute encodes to the IWorkerMessage the TypeScript sends" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try expectSameJson(arena, "{\"type\":\"execute\",\"taskId\":\"t1\",\"taskType\":\"hash\",\"data\":{\"path\":\"a.jpg\"},\"source\":\"db\"}", messages.IWorkerMessage{
+    const allocator = std.testing.allocator;
+    var data_parsed = try std.json.parseFromSlice(std.json.Value, allocator, "{\"path\":\"a.jpg\"}", .{});
+    defer data_parsed.deinit();
+    try expectSameJson(allocator, "{\"type\":\"execute\",\"taskId\":\"t1\",\"taskType\":\"hash\",\"data\":{\"path\":\"a.jpg\"},\"source\":\"db\"}", messages.IWorkerMessage{
         .taskId = "t1",
         .taskType = "hash",
-        .data = try std.json.parseFromSliceLeaky(std.json.Value, arena, "{\"path\":\"a.jpg\"}", .{}),
+        .data = data_parsed.value,
         .source = "db",
     });
 }
 
 test "cancel-tasks, shutdown and worker-ready encode to the messages the TypeScript sends" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try expectSameJson(arena, "{\"type\":\"cancel-tasks\",\"source\":\"db\"}", messages.IWorkerCancelTasksMessage{
+    const allocator = std.testing.allocator;
+    try expectSameJson(allocator, "{\"type\":\"cancel-tasks\",\"source\":\"db\"}", messages.IWorkerCancelTasksMessage{
         .source = "db",
     });
-    try expectSameJson(arena, "{\"type\":\"shutdown\"}", messages.IWorkerShutdownMessage{});
-    try expectSameJson(arena, "{\"type\":\"worker-ready\"}", messages.IWorkerReadyMessage{});
+    try expectSameJson(allocator, "{\"type\":\"shutdown\"}", messages.IWorkerShutdownMessage{});
+    try expectSameJson(allocator, "{\"type\":\"worker-ready\"}", messages.IWorkerReadyMessage{});
 }
 
 test "task-completed encodes to the IWorkerTaskCompletedMessage the TypeScript sends, for a task that succeeded and one that failed" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try expectSameJson(arena, "{\"type\":\"task-completed\",\"taskId\":\"t1\",\"result\":{\"taskId\":\"t1\",\"type\":\"hash\",\"inputs\":{\"n\":1},\"status\":\"succeeded\",\"outputs\":\"abc\"}}", messages.IWorkerTaskCompletedMessage{
+    const allocator = std.testing.allocator;
+    var inputs_parsed = try std.json.parseFromSlice(std.json.Value, allocator, "{\"n\":1}", .{});
+    defer inputs_parsed.deinit();
+    try expectSameJson(allocator, "{\"type\":\"task-completed\",\"taskId\":\"t1\",\"result\":{\"taskId\":\"t1\",\"type\":\"hash\",\"inputs\":{\"n\":1},\"status\":\"succeeded\",\"outputs\":\"abc\"}}", messages.IWorkerTaskCompletedMessage{
         .taskId = "t1",
         .result = .{
             .taskId = "t1",
             .status = .Succeeded,
             .outputs = .{ .string = "abc" },
             .type = "hash",
-            .inputs = try std.json.parseFromSliceLeaky(std.json.Value, arena, "{\"n\":1}", .{}),
+            .inputs = inputs_parsed.value,
         },
     });
-    try expectSameJson(arena, "{\"type\":\"task-completed\",\"taskId\":\"t2\",\"result\":{\"taskId\":\"t2\",\"type\":\"hash\",\"inputs\":null,\"status\":\"failed\",\"error\":{\"name\":\"Error\",\"message\":\"boom\"},\"errorMessage\":\"boom\"}}", messages.IWorkerTaskCompletedMessage{
+    try expectSameJson(allocator, "{\"type\":\"task-completed\",\"taskId\":\"t2\",\"result\":{\"taskId\":\"t2\",\"type\":\"hash\",\"inputs\":null,\"status\":\"failed\",\"error\":{\"name\":\"Error\",\"message\":\"boom\"},\"errorMessage\":\"boom\"}}", messages.IWorkerTaskCompletedMessage{
         .taskId = "t2",
         .result = .{
             .taskId = "t2",
@@ -112,20 +115,18 @@ test "task-completed encodes to the IWorkerTaskCompletedMessage the TypeScript s
 }
 
 test "task-message encodes to the IWorkerTaskMessage the TypeScript sends" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try expectSameJson(arena, "{\"type\":\"task-message\",\"taskId\":\"t1\",\"message\":{\"type\":\"progress\",\"done\":3}}", messages.IWorkerTaskMessage{
+    const allocator = std.testing.allocator;
+    var message_parsed = try std.json.parseFromSlice(std.json.Value, allocator, "{\"type\":\"progress\",\"done\":3}", .{});
+    defer message_parsed.deinit();
+    try expectSameJson(allocator, "{\"type\":\"task-message\",\"taskId\":\"t1\",\"message\":{\"type\":\"progress\",\"done\":3}}", messages.IWorkerTaskMessage{
         .taskId = "t1",
-        .message = try std.json.parseFromSliceLeaky(std.json.Value, arena, "{\"type\":\"progress\",\"done\":3}", .{}),
+        .message = message_parsed.value,
     });
 }
 
 test "queue-task encodes to the IWorkerQueueTaskMessage the TypeScript sends, with the priority's string and none left out" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try expectSameJson(arena, "{\"type\":\"queue-task\",\"taskId\":\"c1\",\"taskType\":\"hash\",\"data\":null,\"source\":\"db\",\"priority\":\"interactive\"}", messages.IWorkerQueueTaskMessage{
+    const allocator = std.testing.allocator;
+    try expectSameJson(allocator, "{\"type\":\"queue-task\",\"taskId\":\"c1\",\"taskType\":\"hash\",\"data\":null,\"source\":\"db\",\"priority\":\"interactive\"}", messages.IWorkerQueueTaskMessage{
         .taskId = "c1",
         .taskType = "hash",
         .data = .null,
@@ -133,7 +134,7 @@ test "queue-task encodes to the IWorkerQueueTaskMessage the TypeScript sends, wi
         .priority = .Interactive,
     });
     // JSON.stringify leaves out an undefined priority.
-    try expectSameJson(arena, "{\"type\":\"queue-task\",\"taskId\":\"c2\",\"taskType\":\"hash\",\"data\":null,\"source\":\"db\"}", messages.IWorkerQueueTaskMessage{
+    try expectSameJson(allocator, "{\"type\":\"queue-task\",\"taskId\":\"c2\",\"taskType\":\"hash\",\"data\":null,\"source\":\"db\"}", messages.IWorkerQueueTaskMessage{
         .taskId = "c2",
         .taskType = "hash",
         .data = .null,
@@ -142,78 +143,84 @@ test "queue-task encodes to the IWorkerQueueTaskMessage the TypeScript sends, wi
 }
 
 test "log encodes to the IWorkerLogMessage the TypeScript sends, with the error and the tool's output only when they are given" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try expectSameJson(arena, "{\"type\":\"log\",\"level\":\"info\",\"message\":\"hello\"}", messages.IWorkerLogMessage{
+    const allocator = std.testing.allocator;
+    try expectSameJson(allocator, "{\"type\":\"log\",\"level\":\"info\",\"message\":\"hello\"}", messages.IWorkerLogMessage{
         .level = .info,
         .message = "hello",
     });
-    try expectSameJson(arena, "{\"type\":\"log\",\"level\":\"exception\",\"message\":\"failed\",\"error\":\"Error: boom\"}", messages.IWorkerLogMessage{
+    try expectSameJson(allocator, "{\"type\":\"log\",\"level\":\"exception\",\"message\":\"failed\",\"error\":\"Error: boom\"}", messages.IWorkerLogMessage{
         .level = .exception,
         .message = "failed",
         .@"error" = "Error: boom",
     });
-    try expectSameJson(arena, "{\"type\":\"log\",\"level\":\"tool\",\"message\":\"some-tool\",\"toolData\":{\"stdout\":\"out\"}}", messages.IWorkerLogMessage{
+    try expectSameJson(allocator, "{\"type\":\"log\",\"level\":\"tool\",\"message\":\"some-tool\",\"toolData\":{\"stdout\":\"out\"}}", messages.IWorkerLogMessage{
         .level = .tool,
         .message = "some-tool",
         .toolData = .{
             .stdout = "out",
         },
     });
-    try expectSameJson(arena, "{\"type\":\"log\",\"level\":\"error\",\"message\":\"bad\"}", messages.IWorkerLogMessage{
+    try expectSameJson(allocator, "{\"type\":\"log\",\"level\":\"error\",\"message\":\"bad\"}", messages.IWorkerLogMessage{
         .level = .@"error",
         .message = "bad",
     });
 }
 
 test "native-app-request carries the request's id, the native function and its input, and native-app-response the same id and the result or the reason" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try expectSameJson(arena, "{\"type\":\"native-app-request\",\"requestId\":4,\"function\":\"pick-paths\",\"input\":{\"kind\":2,\"title\":\"Choose\"}}", messages.INativeAppRequestMessage{
+    const allocator = std.testing.allocator;
+    const input_text = try messages.encode(allocator, messages.PickPathsInput{
+        .kind = 2,
+        .title = "Choose",
+    });
+    defer allocator.free(input_text);
+    var input_parsed = try std.json.parseFromSlice(std.json.Value, allocator, input_text, .{});
+    defer input_parsed.deinit();
+    try expectSameJson(allocator, "{\"type\":\"native-app-request\",\"requestId\":4,\"function\":\"pick-paths\",\"input\":{\"kind\":2,\"title\":\"Choose\"}}", messages.INativeAppRequestMessage{
         .requestId = 4,
         .function = messages.NativeAppFunction.pick_paths,
-        .input = try std.json.parseFromSliceLeaky(std.json.Value, arena, try messages.encode(arena, messages.PickPathsInput{
-            .kind = 2,
-            .title = "Choose",
-        }), .{}),
+        .input = input_parsed.value,
     });
-    try expectSameJson(arena, "{\"type\":\"native-app-response\",\"requestId\":4,\"result\":\"[\\\"/a\\\"]\"}", messages.INativeAppResponseMessage{
+    try expectSameJson(allocator, "{\"type\":\"native-app-response\",\"requestId\":4,\"result\":\"[\\\"/a\\\"]\"}", messages.INativeAppResponseMessage{
         .requestId = 4,
         .result = .{ .string = "[\"/a\"]" },
     });
-    try expectSameJson(arena, "{\"type\":\"native-app-response\",\"requestId\":5,\"error\":\"NativeCallMissing\"}", messages.INativeAppResponseMessage{
+    try expectSameJson(allocator, "{\"type\":\"native-app-response\",\"requestId\":5,\"error\":\"NativeCallMissing\"}", messages.INativeAppResponseMessage{
         .requestId = 5,
         .@"error" = "NativeCallMissing",
     });
 }
 
 test "a message's text decodes back to the struct of its type, and typeOf names the type" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    const allocator = std.testing.allocator;
     // The text the TypeScript sends, with its own key order and a field the struct does not have.
     const text = "{\"source\":\"db\",\"taskType\":\"hash\",\"data\":[1],\"taskId\":\"c1\",\"priority\":\"background\",\"type\":\"queue-task\",\"extra\":true}";
-    const decoded = try messages.decode(messages.IWorkerQueueTaskMessage, arena, text);
+    var decoded_parsed = try messages.decode(messages.IWorkerQueueTaskMessage, allocator, text);
+    defer decoded_parsed.deinit();
+    const decoded = decoded_parsed.value;
     try std.testing.expectEqualStrings("c1", decoded.taskId);
     try std.testing.expectEqualStrings("hash", decoded.taskType);
     try std.testing.expectEqualStrings("db", decoded.source);
     try std.testing.expectEqual(task_queue_types.TaskPriority.Background, decoded.priority.?);
-    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{});
+    var parsed_result = try std.json.parseFromSlice(std.json.Value, allocator, text, .{});
+    defer parsed_result.deinit();
+    const parsed = parsed_result.value;
     try std.testing.expectEqualStrings("queue-task", messages.typeOf(parsed).?);
-    const from_value = try messages.decodeValue(messages.IWorkerQueueTaskMessage, arena, parsed);
-    try std.testing.expectEqualStrings("c1", from_value.taskId);
     try std.testing.expect(messages.typeOf(.{ .integer = 1 }) == null);
 }
 
 test "TaskStatus and TaskPriority are written and read as the TypeScript enums' strings" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try std.testing.expectEqualStrings("\"failed\"", try messages.encode(arena, task_queue_types.TaskStatus.Failed));
-    try std.testing.expectEqualStrings("\"interactive\"", try messages.encode(arena, task_queue_types.TaskPriority.Interactive));
-    try std.testing.expectEqual(task_queue_types.TaskStatus.Succeeded, try std.json.parseFromSliceLeaky(task_queue_types.TaskStatus, arena, "\"succeeded\"", .{}));
-    try std.testing.expectEqual(task_queue_types.TaskPriority.Background, try std.json.parseFromValueLeaky(task_queue_types.TaskPriority, arena, .{ .string = "background" }, .{}));
-    try std.testing.expectError(error.InvalidEnumTag, std.json.parseFromSliceLeaky(task_queue_types.TaskStatus, arena, "\"Succeeded\"", .{}));
+    const allocator = std.testing.allocator;
+    const failed_text = try messages.encode(allocator, task_queue_types.TaskStatus.Failed);
+    defer allocator.free(failed_text);
+    try std.testing.expectEqualStrings("\"failed\"", failed_text);
+    const interactive_text = try messages.encode(allocator, task_queue_types.TaskPriority.Interactive);
+    defer allocator.free(interactive_text);
+    try std.testing.expectEqualStrings("\"interactive\"", interactive_text);
+    var status_parsed = try std.json.parseFromSlice(task_queue_types.TaskStatus, allocator, "\"succeeded\"", .{});
+    defer status_parsed.deinit();
+    try std.testing.expectEqual(task_queue_types.TaskStatus.Succeeded, status_parsed.value);
+    var priority_parsed = try std.json.parseFromValue(task_queue_types.TaskPriority, allocator, .{ .string = "background" }, .{});
+    defer priority_parsed.deinit();
+    try std.testing.expectEqual(task_queue_types.TaskPriority.Background, priority_parsed.value);
+    try std.testing.expectError(error.InvalidEnumTag, std.json.parseFromSlice(task_queue_types.TaskStatus, allocator, "\"Succeeded\"", .{}));
 }

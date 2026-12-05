@@ -30,7 +30,7 @@ pub const Variables = struct {
 // variable is read. On a mobile the file lives in the app's data directory.
 //
 pub fn path(
-    arena: std.mem.Allocator,
+    allocator: std.mem.Allocator,
     platform: Platform,
     names: AppNames,
     variables: Variables,
@@ -40,42 +40,48 @@ pub fn path(
     std.debug.assert(names.title.len > 0);
 
     if (platform_lib.nonEmpty(variables.state_dir_override)) |directory| {
-        return platform_lib.join(arena, platform_lib.separator(platform), &.{ directory, "state.json" });
+        return platform_lib.join(allocator, platform_lib.separator(platform), &.{ directory, "state.json" });
     }
     if (platform == .android or platform == .ios) {
         std.debug.assert(data_dir.len > 0);
-        return platform_lib.join(arena, "/", &.{ data_dir, "state.json" });
+        return platform_lib.join(allocator, "/", &.{ data_dir, "state.json" });
     }
-    return desktopPath(arena, platform, names, variables);
+    return desktopPath(allocator, platform, names, variables);
 }
 
 //
 // The state file's path on a desktop platform.
 //
 fn desktopPath(
-    arena: std.mem.Allocator,
+    allocator: std.mem.Allocator,
     platform: Platform,
     names: AppNames,
     variables: Variables,
 ) ![]const u8 {
     switch (platform) {
         .linux => {
+            var state_home_allocated: ?[]const u8 = null;
+            defer if (state_home_allocated) |owned| {
+                allocator.free(owned);
+            };
             const state_home = if (platform_lib.nonEmpty(variables.xdg_state_home)) |xdg_state_home|
                 xdg_state_home
             else blk: {
                 const home = try platform_lib.homeDirectory(platform, variables.home, variables.cf_fixed_user_home, "state");
-                break :blk try platform_lib.join(arena, "/", &.{ home, ".local", "state" });
+                const joined = try platform_lib.join(allocator, "/", &.{ home, ".local", "state" });
+                state_home_allocated = joined;
+                break :blk joined;
             };
-            return platform_lib.join(arena, "/", &.{ state_home, names.name, "state.json" });
+            return platform_lib.join(allocator, "/", &.{ state_home, names.name, "state.json" });
         },
         .macos => {
             const home = try platform_lib.homeDirectory(platform, variables.home, variables.cf_fixed_user_home, "state");
-            return platform_lib.join(arena, "/", &.{ home, "Library", "Application Support", names.title, "state.json" });
+            return platform_lib.join(allocator, "/", &.{ home, "Library", "Application Support", names.title, "state.json" });
         },
         .windows => {
             const local_app_data = platform_lib.nonEmpty(variables.local_app_data) orelse
                 return errors.throwError("Cannot find where the state file goes: LOCALAPPDATA is not set.", .{});
-            return platform_lib.join(arena, "\\", &.{ local_app_data, names.title, "state.json" });
+            return platform_lib.join(allocator, "\\", &.{ local_app_data, names.title, "state.json" });
         },
         .android, .ios => unreachable,
     }

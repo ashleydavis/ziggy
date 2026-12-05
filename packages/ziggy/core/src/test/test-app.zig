@@ -15,24 +15,34 @@ const FakeNativeApp = ziggy.fake_native_app.FakeNativeApp;
 //
 // echo: the message response is the message's data, unparsed.
 //
-fn echoHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message) !core.MessageResult {
+fn echoHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
+    _ = reply;
     return .{
-        .response = try ziggy.json.stringify(allocator, message.data),
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, message.data, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 
 //
 // fail: fails with error.HandlerFailed, whatever the data.
 //
-fn failHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: std.json.Value) !void {
+fn failHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
-    _ = payload;
+    _ = reply;
+    const parsed = try core.parsePayload(std.json.Value, allocator, message.data);
+    defer parsed.deinit();
+    _ = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     return error.HandlerFailed;
 }
 
@@ -40,11 +50,18 @@ fn failHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator:
 // fail-with: sets its failure text with fail_with, then fails with error.HandlerFailed, so a test sees the text in place of the
 // error's name.
 //
-fn failWithHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: std.json.Value) !void {
+fn failWithHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = timers;
     _ = io;
-    _ = allocator;
-    _ = payload;
+    _ = reply;
+    const parsed = try core.parsePayload(std.json.Value, allocator, message.data);
+    defer parsed.deinit();
+    _ = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     services.fail_with("the handler failed because the test chose to");
     return error.HandlerFailed;
 }
@@ -53,35 +70,51 @@ fn failWithHandler(services: HandlerServices, timers: Timers, io: std.Io, alloca
 // fail-with-then-succeed: sets failure text with fail_with and then succeeds, so a test sees the text is not sent and does not reach
 // the next message that fails.
 //
-fn failWithThenSucceedHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: std.json.Value) !void {
+fn failWithThenSucceedHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = timers;
     _ = io;
-    _ = allocator;
-    _ = payload;
+    _ = reply;
+    const parsed = try core.parsePayload(std.json.Value, allocator, message.data);
+    defer parsed.deinit();
+    _ = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     services.fail_with("text a handler that succeeded set");
+    return .{
+        .result = .none,
+    };
 }
 
 //
 // none: returns none, so a message with an id gets an empty successful message response.
 //
-fn noneHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message) !core.MessageResult {
+fn noneHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
     _ = allocator;
     _ = message;
-    return .none;
+    _ = reply;
+    return .{
+        .result = .none,
+    };
 }
 
 //
 // name: the message response is the message's name, so a test can see the name reached the handler unchanged.
 //
-fn nameHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message) !core.MessageResult {
+fn nameHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
+    _ = reply;
     return .{
-        .response = try ziggy.json.stringify(allocator, message.name),
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, message.name, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 
@@ -89,32 +122,38 @@ fn nameHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator:
 // raw: the message response is the message's name, id and data as they arrived, so a test can see the handler that takes
 // ziggy.core.Message gets the message unparsed.
 //
-fn rawHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message) !core.MessageResult {
+fn rawHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
+    _ = reply;
     return .{
-        .response = try ziggy.json.stringify(allocator, .{
-            .name = message.name,
-            .id = message.id,
-            .data = message.data,
-        }),
+        .result = .{
+            .response = try ziggy.json.stringify(allocator, .{
+                .name = message.name,
+                .id = message.id,
+                .data = message.data,
+            }),
+        },
     };
 }
 
 //
 // Makes the handler of a message whose response is the result of a task of the given type, whose input is the message's data.
 //
-fn respondedByTask(comptime task_type: []const u8) fn (services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message) anyerror!core.MessageResult {
+fn respondedByTask(comptime task_type: []const u8) fn (services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     return struct {
-        fn handle(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message) anyerror!core.MessageResult {
+        fn handle(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
             _ = services;
             _ = timers;
             _ = io;
+            _ = reply;
             return .{
-                .task = .{
-                    .task_type = task_type,
-                    .data = try ziggy.json.stringify(allocator, message.data),
+                .result = .{
+                    .task = .{
+                        .task_type = task_type,
+                        .data = try std.json.Stringify.valueAlloc(allocator, message.data, .{ .emit_null_optional_fields = false }),
+                    },
                 },
             };
         }
@@ -146,13 +185,28 @@ pub const GreetResponse = struct {
 //
 // greet: a handler with a typed payload and result, whose response is a greeting built from the payload's fields.
 //
-fn greetHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: GreetRequest) !GreetResponse {
+fn greetHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
+    _ = reply;
+    const parsed = try core.parsePayload(GreetRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        const text = try std.fmt.allocPrint(allocator, "Hello {s}{s}", .{ payload.title orelse "", payload.name });
+    defer allocator.free(text);
     return .{
-        .text = try std.fmt.allocPrint(allocator, "Hello {s}{s}", .{ payload.title orelse "", payload.name }),
-        .times = payload.times,
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, GreetResponse{
+                .text = text,
+                .times = payload.times,
+            }, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 
@@ -160,20 +214,48 @@ fn greetHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator
 // forget: a handler with a typed payload that returns nothing, so a message with an id gets a successful message response holding
 // null. It sends an app event of what it was given, so a test can see it ran and with which data.
 //
-fn forgetHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: GreetRequest) !void {
+fn forgetHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = timers;
-    try services.sendEvent(io, allocator, try ziggy.json.stringify(allocator, try std.fmt.allocPrint(allocator, "forgot {s} {d}", .{ payload.name, payload.times })));
+    _ = reply;
+    const parsed = try core.parsePayload(GreetRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        const text = try std.fmt.allocPrint(allocator, "forgot {s} {d}", .{ payload.name, payload.times });
+    defer allocator.free(text);
+    const event = try std.json.Stringify.valueAlloc(allocator, text, .{ .emit_null_optional_fields = false });
+    defer allocator.free(event);
+    try services.sendEvent(io, allocator, event);
+    return .{
+        .result = .none,
+    };
 }
 
 //
 // count: a handler whose payload is not a struct.
 //
-fn countHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: []const u32) !usize {
+fn countHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
-    return payload.len;
+    _ = reply;
+    const parsed = try core.parsePayload([]const u32, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, payload.len, .{ .emit_null_optional_fields = false }),
+        },
+    };
 }
 
 //
@@ -187,18 +269,43 @@ fn menuItemRan(services: HandlerServices, timers: Timers, io: std.Io, allocator:
 //
 // send-app-event: sends the frontend the message's data as an app event with the handler services' sendEvent.
 //
-fn sendAppEventHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: std.json.Value) !void {
+fn sendAppEventHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = timers;
-    try services.sendEvent(io, allocator, try ziggy.json.stringify(allocator, payload));
+    _ = reply;
+    const parsed = try core.parsePayload(std.json.Value, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+    const event = try std.json.Stringify.valueAlloc(allocator, payload, .{ .emit_null_optional_fields = false });
+    defer allocator.free(event);
+    try services.sendEvent(io, allocator, event);
+    return .{
+        .result = .none,
+    };
 }
 
 //
 // run-an-action: runs the tests' action "say-hello" through the handler services, as a handler of the app's would.
 //
-fn runAnActionHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: struct {}) !void {
+fn runAnActionHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: core.Message, reply: ?core.ReplyTarget) anyerror!core.HandlerOutcome {
     _ = timers;
-    _ = payload;
+    _ = reply;
+    const parsed = try core.parsePayload(struct {}, allocator, message.data);
+    defer parsed.deinit();
+    _ = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     try services.runAction(io, allocator, "say-hello");
+    return .{
+        .result = .none,
+    };
 }
 
 //

@@ -20,9 +20,8 @@ test "a theme call encodes to the setting, the theme and the background" {
 }
 
 test "a theme call parses back to the same three fields" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const call = try native_message.parse(arena_state.allocator(), "{\"type\":\"theme\",\"setting\":\"light\",\"theme\":\"light\",\"background\":\"#ffffff\"}");
+    const call = try native_message.parse(std.testing.allocator, "{\"type\":\"theme\",\"setting\":\"light\",\"theme\":\"light\",\"background\":\"#ffffff\"}");
+    defer native_message.freeCall(std.testing.allocator, call);
     try std.testing.expectEqual(native_message.Call.theme, std.meta.activeTag(call));
     try std.testing.expectEqualStrings("light", call.theme.setting);
     try std.testing.expectEqualStrings("light", call.theme.theme);
@@ -38,26 +37,21 @@ test "a key press call encodes to its key" {
 }
 
 test "a key press call parses back to the same key" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const call = try native_message.parse(arena_state.allocator(), "{\"type\":\"key-press\",\"key\":\"Escape\"}");
+    const call = try native_message.parse(std.testing.allocator, "{\"type\":\"key-press\",\"key\":\"Escape\"}");
+    defer native_message.freeCall(std.testing.allocator, call);
     try std.testing.expectEqual(native_message.Call.key_press, std.meta.activeTag(call));
     try std.testing.expectEqualStrings("Escape", call.key_press);
 }
 
 test "a key press call with no key is InvalidCall" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    try std.testing.expectError(error.InvalidCall, native_message.parse(arena_state.allocator(), "{\"type\":\"key-press\"}"));
+    try std.testing.expectError(error.InvalidCall, native_message.parse(std.testing.allocator, "{\"type\":\"key-press\"}"));
 }
 
 test "a theme call missing any field is InvalidCall" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try std.testing.expectError(error.InvalidCall, native_message.parse(arena, "{\"type\":\"theme\",\"setting\":\"light\",\"theme\":\"light\"}"));
-    try std.testing.expectError(error.InvalidCall, native_message.parse(arena, "{\"type\":\"theme\",\"setting\":\"light\",\"background\":\"#ffffff\"}"));
-    try std.testing.expectError(error.InvalidCall, native_message.parse(arena, "{\"type\":\"theme\",\"theme\":\"light\",\"background\":\"#ffffff\"}"));
+    const allocator = std.testing.allocator;
+    try std.testing.expectError(error.InvalidCall, native_message.parse(allocator, "{\"type\":\"theme\",\"setting\":\"light\",\"theme\":\"light\"}"));
+    try std.testing.expectError(error.InvalidCall, native_message.parse(allocator, "{\"type\":\"theme\",\"setting\":\"light\",\"background\":\"#ffffff\"}"));
+    try std.testing.expectError(error.InvalidCall, native_message.parse(allocator, "{\"type\":\"theme\",\"theme\":\"light\",\"background\":\"#ffffff\"}"));
 }
 
 test "a new-window call encodes its arguments in order and parses back to the same arguments" {
@@ -66,9 +60,8 @@ test "a new-window call encodes its arguments in order and parses back to the sa
     }, null);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("{\"type\":\"new-window\",\"arguments\":[\"-geometry=640x480\",\"--profile\",\"two\"]}", text);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const call = try native_message.parse(arena_state.allocator(), text);
+    const call = try native_message.parse(std.testing.allocator, text);
+    defer native_message.freeCall(std.testing.allocator, call);
     try std.testing.expectEqual(native_message.Call.new_window, std.meta.activeTag(call));
     try std.testing.expectEqual(@as(usize, 3), call.new_window.len);
     try std.testing.expectEqualStrings("-geometry=640x480", call.new_window[0]);
@@ -82,17 +75,14 @@ test "an empty new-window argument list round-trips" {
     }, null);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("{\"type\":\"new-window\",\"arguments\":[]}", text);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const call = try native_message.parse(arena_state.allocator(), text);
+    const call = try native_message.parse(std.testing.allocator, text);
+    defer native_message.freeCall(std.testing.allocator, call);
     try std.testing.expectEqual(native_message.Call.new_window, std.meta.activeTag(call));
     try std.testing.expectEqual(@as(usize, 0), call.new_window.len);
 }
 
 test "a new-window call without arguments is InvalidCall" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    try std.testing.expectError(error.InvalidCall, native_message.parse(arena_state.allocator(), "{\"type\":\"new-window\"}"));
+    try std.testing.expectError(error.InvalidCall, native_message.parse(std.testing.allocator, "{\"type\":\"new-window\"}"));
 }
 
 test "a splash-fading call encodes to the fade's duration and parses back to it" {
@@ -101,14 +91,10 @@ test "a splash-fading call encodes to the fade's duration and parses back to it"
     }, null);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("{\"type\":\"splash-fading\",\"durationMilliseconds\":2000}", text);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const call = try native_message.parse(arena_state.allocator(), text);
+    const call = try native_message.parse(std.testing.allocator, text);
     try std.testing.expectEqual(@as(u32, 2000), call.splash_fading);
 }
 
 test "a splash-fading call with no duration is not a call" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    try std.testing.expectError(error.InvalidCall, native_message.parse(arena_state.allocator(), "{\"type\":\"splash-fading\"}"));
+    try std.testing.expectError(error.InvalidCall, native_message.parse(std.testing.allocator, "{\"type\":\"splash-fading\"}"));
 }

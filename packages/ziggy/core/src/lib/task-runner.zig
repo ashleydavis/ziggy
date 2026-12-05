@@ -14,7 +14,6 @@ const types = @import("types.zig");
 const json = @import("json.zig");
 const utils = @import("utils");
 const ILog = @import("log").ILog;
-const task_queue_types = @import("task-queue.zig").types;
 const worker_lib = @import("worker.zig");
 const worker_messages = @import("worker-messages.zig");
 const timers_lib = @import("timers.zig");
@@ -156,6 +155,21 @@ pub const RunningTask = struct {
     }
 
     //
+    // Frees what the task owns when it ends.
+    //
+    pub fn deinit(self: *RunningTask, allocator: std.mem.Allocator) void {
+        var iterator = self.children.iterator();
+        while (iterator.next()) |entry| {
+            if (entry.value_ptr.completion) |completion| {
+                if (completion.result_json) |text| allocator.free(text);
+                if (completion.error_message) |text| allocator.free(text);
+            }
+            allocator.free(entry.key_ptr.*);
+        }
+        self.children.deinit(allocator);
+    }
+
+    //
     // Whether the task has a child of that id that has ended.
     //
     pub fn hasEndedChild(self: *RunningTask, child_id: []const u8) bool {
@@ -191,16 +205,17 @@ pub const RunningTask = struct {
     // Sends any value std.json can serialise to the frontend as the data of a task-event event.
     //
     pub fn sendEvent(self: *RunningTask, io: std.Io, allocator: std.mem.Allocator, value: anytype) !void {
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        try self.worker.parentPort().postMessage(io, try json.stringify(arena, .{
+        const data_json = try std.json.Stringify.valueAlloc(allocator, value, .{ .emit_null_optional_fields = false });
+        defer allocator.free(data_json);
+        const message = try json.stringify(allocator, .{
             .type = "task-message",
             .taskId = self.task_id,
             .message = json.Raw{
-                .text = try json.stringify(arena, value),
+                .text = data_json,
             },
-        }));
+        });
+        defer allocator.free(message);
+        try self.worker.parentPort().postMessage(io, message);
     }
 
     //
@@ -221,6 +236,7 @@ pub const RunningTask = struct {
             },
             .failure => |text| failed: {
                 if (std.mem.eql(u8, text, "NativeCallMissing")) {
+                    allocator.free(text);
                     return error.NativeCallMissing;
                 }
                 break :failed .{
@@ -293,8 +309,9 @@ pub const TaskServices = struct {
     // been cancelled.
     //
     pub fn queueChild(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, task_type: []const u8, data: anytype, priority: ?TaskPriority) ![]const u8 {
-        const data_json = try json.stringify(allocator, data);
-        return try self.queueChildJson(io, allocator, timers, allocator, task_type, data_json, priority);
+        const data_json = try std.json.Stringify.valueAlloc(allocator, data, .{ .emit_null_optional_fields = false });
+        defer allocator.free(data_json);
+        return try self.queueChildJson(io, allocator, timers, task_type, data_json, priority);
     }
 
     //
@@ -302,20 +319,21 @@ pub const TaskServices = struct {
     // returned as a failure, never hidden.
     //
     pub fn awaitTask(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, child_id: []const u8) !Completion {
-        return try self.awaitChild(io, allocator, timers, allocator, child_id);
+        return try self.awaitChild(io, allocator, timers, child_id);
     }
 
     //
     // Runs one child task to its end and returns how it ended, with everything this call held for it released. Unlike queueChild and
-    // awaitTask it keeps nothing of the child once it returns: the data and the child's id are written with `scratch`, the completion
-    // is copied with it, and the child is forgotten before this returns. It is for a task that runs children one after another for as
-    // long as it lives. Returns error.Cancelled when this task has been cancelled.
+    // awaitTask it keeps nothing of the child once it returns: the data and the child's id are written with the task's allocator, the
+    // completion is copied with it, and the child is forgotten before this returns. It is for a task that runs children one after
+    // another for as long as it lives. Returns error.Cancelled when this task has been cancelled.
     //
-    pub fn runChild(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, scratch: std.mem.Allocator, task_type: []const u8, data: anytype, priority: ?TaskPriority) !Completion {
-        const data_json = try json.stringify(scratch, data);
-        const child_id = try self.queueChildJson(io, allocator, timers, scratch, task_type, data_json, priority);
-        defer self.releaseChild(child_id);
-        return try self.awaitChild(io, allocator, timers, scratch, child_id);
+    pub fn runChild(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, task_type: []const u8, data: anytype, priority: ?TaskPriority) !Completion {
+        const data_json = try std.json.Stringify.valueAlloc(allocator, data, .{ .emit_null_optional_fields = false });
+        defer allocator.free(data_json);
+        const child_id = try self.queueChildJson(io, allocator, timers, task_type, data_json, priority);
+        defer self.releaseChild(allocator, child_id);
+        return try self.awaitChild(io, allocator, timers, child_id);
     }
 
     //
@@ -359,7 +377,12 @@ pub const TaskServices = struct {
         });
         return switch (response) {
             .result => |text| text,
-            .failure => |text| if (std.mem.eql(u8, text, "NativeCallMissing")) error.NativeCallMissing else error.NativeCallFailed,
+            .failure => |text| {
+                const missing = std.mem.eql(u8, text, "NativeCallMissing");
+                allocator.free(text);
+                if (missing) return error.NativeCallMissing;
+                return error.NativeCallFailed;
+            },
         };
     }
 
@@ -374,15 +397,18 @@ pub const TaskServices = struct {
         const response = try self.task.worker.nativeRequest(io, allocator, timers, worker_messages.NativeAppFunction.os_version, null);
         return switch (response) {
             .result => |text| text,
-            .failure => error.NativeCallFailed,
+            .failure => |text| {
+                allocator.free(text);
+                return error.NativeCallFailed;
+            },
         };
     }
 
     //
-    // Queues a child whose data is JSON text already, and returns its id, allocated with `id_allocator`. The task's table of children
-    // is allocated with the task's allocator.
+    // Queues a child whose data is JSON text already, and returns its id, allocated with the task's allocator. The task's table of
+    // children is allocated with the task's allocator.
     //
-    fn queueChildJson(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, id_allocator: std.mem.Allocator, task_type: []const u8, data_json: []const u8, priority: ?TaskPriority) ![]const u8 {
+    fn queueChildJson(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, task_type: []const u8, data_json: []const u8, priority: ?TaskPriority) ![]const u8 {
         const task = self.task;
         if (self.isCancelled(io, allocator)) {
             return error.Cancelled;
@@ -393,14 +419,12 @@ pub const TaskServices = struct {
         if (task.cancelled) {
             return error.Cancelled;
         }
-        const child_id = try std.fmt.allocPrint(id_allocator, "{s}.c{d}", .{ task.task_id, task.next_child });
+        const child_id = try std.fmt.allocPrint(allocator, "{s}.c{d}", .{ task.task_id, task.next_child });
         try task.children.put(allocator, child_id, .{
             .completion = null,
         });
         errdefer _ = task.children.remove(child_id);
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        try task.worker.parentPort().postMessage(io, try json.stringify(arena_state.allocator(), .{
+        const queued_message = try json.stringify(allocator, .{
             .type = "queue-task",
             .taskId = child_id,
             .taskType = task_type,
@@ -412,7 +436,9 @@ pub const TaskServices = struct {
                 .interactive => "interactive",
                 .background => "background",
             } else null,
-        }));
+        });
+        defer allocator.free(queued_message);
+        try task.worker.parentPort().postMessage(io, queued_message);
         task.next_child += 1;
         task.inflight_children += 1;
         return child_id;
@@ -421,7 +447,7 @@ pub const TaskServices = struct {
     //
     // Waits for a child to end and returns its completion, with the strings copied with `copy_allocator`.
     //
-    fn awaitChild(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, copy_allocator: std.mem.Allocator, child_id: []const u8) !Completion {
+    fn awaitChild(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, child_id: []const u8) !Completion {
         const task = self.task;
         if (!task.children.contains(child_id)) {
             return error.UnknownChildTask;
@@ -432,125 +458,26 @@ pub const TaskServices = struct {
         const completion = task.children.get(child_id).?.completion.?;
         return .{
             .status = completion.status,
-            .result_json = if (completion.result_json) |text| try copy_allocator.dupe(u8, text) else null,
-            .error_message = if (completion.error_message) |text| try copy_allocator.dupe(u8, text) else null,
+            .result_json = if (completion.result_json) |text| try allocator.dupe(u8, text) else null,
+            .error_message = if (completion.error_message) |text| try allocator.dupe(u8, text) else null,
         };
     }
 
     //
     // Forgets a child that has ended. Its id is not valid afterwards.
     //
-    fn releaseChild(self: TaskServices, child_id: []const u8) void {
+    fn releaseChild(self: TaskServices, allocator: std.mem.Allocator, child_id: []const u8) void {
         const removed = self.task.children.fetchRemove(child_id) orelse {
             std.debug.panic("releaseChild: {s} is not a child of {s}", .{ child_id, self.task.task_id });
         };
-        std.debug.assert(removed.value.completion != null);
+        const completion = removed.value.completion orelse {
+            std.debug.panic("releaseChild: {s} has not ended", .{child_id});
+        };
+        if (completion.result_json) |text| allocator.free(text);
+        if (completion.error_message) |text| allocator.free(text);
+        allocator.free(removed.key);
     }
 };
-
-//
-// Wraps a task handler in the function the worker calls. `label` names the handler in a compile error, such as
-// `the task type "hello-world-task"`. A task handler is
-//
-//   fn (services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator,
-//       context: ziggy.task_runner.TaskContext, payload: Payload) !Result
-//
-// Payload is the type the task's data is parsed into, as a message's data is for a message handler (see handlers.zig): a struct, any
-// type std.json can parse into, or std.json.Value for the data unparsed. Result is turned into the JSON of the task's result, and void
-// is a task with no result. The allocator is freed when the task ends, and the result is copied before then.
-//
-pub fn wrapTask(comptime label: []const u8, comptime handler: anytype) TaskHandler {
-    const Handler = @TypeOf(handler);
-    const form = "fn (services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: YourPayload) !YourResult";
-    if (@typeInfo(Handler) != .@"fn") {
-        @compileError("ziggy.core: the handler of " ++ label ++ " is not a function. A task handler is " ++ form ++ ".");
-    }
-    const info = @typeInfo(Handler).@"fn";
-    if (info.params.len != 6 or info.params[0].type != TaskServices or info.params[1].type != Timers or info.params[2].type != std.Io or info.params[3].type != std.mem.Allocator or info.params[4].type != TaskContext or info.params[5].type == null) {
-        @compileError("ziggy.core: the handler of " ++ label ++ " has the wrong parameters. A task handler is " ++ form ++ ".");
-    }
-    const Payload = info.params[5].type.?;
-    const Return = info.return_type orelse {
-        @compileError("ziggy.core: the handler of " ++ label ++ " must name its return type.");
-    };
-    const returns_error = @typeInfo(Return) == .error_union;
-    const Result = if (returns_error) @typeInfo(Return).error_union.payload else Return;
-    return &struct {
-        fn run(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) anyerror!?[]const u8 {
-            const payload: Payload = if (Payload == std.json.Value) data else try std.json.parseFromValueLeaky(Payload, allocator, if (data == .null and @typeInfo(Payload) == .@"struct") .{
-                .object = .empty,
-            } else data, .{
-                .ignore_unknown_fields = true,
-            });
-            const result = if (returns_error) try handler(services, timers, io, allocator, context, payload) else handler(services, timers, io, allocator, context, payload);
-            if (Result == void) {
-                return null;
-            }
-            return try json.stringify(allocator, result);
-        }
-    }.run;
-}
-
-//
-// Turns a handler written against the task queue package (a TaskHandler of that package, which takes an ITaskContext and returns its
-// outputs as a JSON value) into a task handler, so an app lists it in its `.tasks` like any other.
-//
-pub fn fromQueueHandler(comptime handler: task_queue_types.TaskHandler) TaskHandler {
-    return &struct {
-        fn run(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) anyerror!?[]const u8 {
-            return try runQueueHandler(services, timers, io, allocator, context, handler, data);
-        }
-    }.run;
-}
-
-//
-// Runs a handler written against the task queue package in a task, with an ITaskContext that reaches the task's services, and returns
-// its outputs as JSON text allocated with the allocator.
-//
-pub fn runQueueHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, handler: task_queue_types.TaskHandler, data: std.json.Value) anyerror!?[]const u8 {
-    var native_caller_storage: TaskNativeCaller = undefined;
-    const worker = services.task.worker;
-    const task_context: task_queue_types.ITaskContext = .{
-        .uuidGenerator = worker.uuid_generator,
-        .timestampProvider = worker.timestamp_provider,
-        .sessionId = worker.session_id,
-        .taskId = context.task_id,
-        .maxConcurrentChildTasks = context.max_concurrent_child_tasks,
-        .configPath = context.config_path,
-        .statePath = context.state_path,
-        .nativeCaller = services.nativeCaller(&native_caller_storage),
-        .ptr = services.task,
-        .vtable = &queue_context_vtable,
-    };
-    const outputs = try handler(allocator, io, timers, services.log, data, task_context);
-    return try std.json.Stringify.valueAlloc(allocator, outputs, .{});
-}
-
-//
-// The functions of the ITaskContext of a handler written against the task queue package, which reach the task it runs in.
-//
-const queue_context_vtable: task_queue_types.ITaskContext.VTable = .{
-    .sendEvent = queueContextSendEvent,
-    .isCancelled = queueContextIsCancelled,
-};
-
-//
-// Sends an event to the frontend and to the observers, writing to the log when it cannot.
-//
-fn queueContextSendEvent(ptr: *anyopaque, io: std.Io, allocator: std.mem.Allocator, log: ILog, event: std.json.Value) void {
-    const task: *RunningTask = @ptrCast(@alignCast(ptr));
-    task.sendEvent(io, allocator, event) catch |err| {
-        log.exception("Error sending a task event", err);
-    };
-}
-
-//
-// Whether the task's source has been cancelled.
-//
-fn queueContextIsCancelled(ptr: *anyopaque, io: std.Io, allocator: std.mem.Allocator) bool {
-    const task: *RunningTask = @ptrCast(@alignCast(ptr));
-    return task.isCancelled(io, allocator);
-}
 
 //
 // What a task's native caller calls: the native app's native call callback, through the task. A result that did not
@@ -567,6 +494,7 @@ pub const TaskNativeCaller = struct {
         const self: *TaskNativeCaller = @ptrCast(@alignCast(ptr));
         const reply = try self.task.nativeCall(io, allocator, null, method, request_json);
         if (!reply.succeeded) {
+            defer allocator.free(reply.text);
             return utils.errors.throwError("{s} failed: {s}", .{ method, reply.text });
         }
         return reply.text;

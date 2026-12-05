@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const android_libc = @import("build/android-libc.zig");
 const splash_lib = @import("packages/ziggy/core/src/lib/splash.zig");
 
@@ -13,8 +14,9 @@ pub fn build(b: *std.Build) !void {
     // "Illegal instruction" on a machine without it, as the Linux smoke tests did on CI when the build job's runner had a newer CPU
     // than the smoke job's. A build for another target, given with -Dtarget, already gets that target's baseline CPU.
     const target = b.standardTargetOptions(.{ .default_target = .{ .cpu_model = .baseline } });
-    // ReleaseSafe by default: the tests keep the safety checks.
-    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Prioritize performance, safety, or binary size (default: ReleaseSafe)") orelse .ReleaseSafe;
+    // Debug by default: development, debugging and test builds need the debug information that names the site in a panic and in a
+    // leak report. Release builds pass -Doptimize=ReleaseSafe.
+    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Prioritize performance, safety, or binary size (default: Debug)") orelse .Debug;
     // The name of the app this core is built for, which names its log files. dependency sets it from the app's app.zon.
     const app_name = b.option([]const u8, "app-name", "The name of the app the core is built for, which names its log files") orelse null;
     // The title of that app, which heads its log files. dependency sets it from the app's app.zon.
@@ -35,6 +37,8 @@ pub fn build(b: *std.Build) !void {
 
     // The unit tests of Ziggy's core and its task queue. The remote control code is in every build.
     const test_step = b.step("test", "Run the unit tests of Ziggy (the core, the utils, the log, the native apps and the dev host), of the Ziggy template and of Ziggy's test app");
+    // Compiles every source file and test set without running anything.
+    const compile_step = b.step("compile", "Compile every Zig source file and test set without running anything");
     const test_core = b.createModule(.{
         .root_source_file = b.path("packages/ziggy/core/src/index.zig"),
         .target = target,
@@ -68,6 +72,7 @@ pub fn build(b: *std.Build) !void {
             }),
         },
     }, target, optimize, core_test_binary_step, test_filters, coverage_dir);
+    compile_step.dependOn(core_test_binary_step);
 
     // The unit tests of the utils, of the log and of config-state. Some of them start threads, which talk through the core's message queue,
     // so they import the core too.
@@ -98,6 +103,7 @@ pub fn build(b: *std.Build) !void {
                 .module = test_packages.toml,
             },
         }, target, optimize, package_test_binary_step, test_filters, coverage_dir);
+        compile_step.dependOn(package_test_binary_step);
     }
 
     // The console writing to the real stdout, which a unit test cannot see: a program writes through it and the build checks what it
@@ -158,28 +164,34 @@ pub fn build(b: *std.Build) !void {
         .target = target,
         .optimize = optimize,
     });
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{
+    const linux_test = b.addTest(.{
         .name = "ziggy-native-linux",
         .root_module = linux_tests,
-    })).step);
+    });
+    test_step.dependOn(&b.addRunArtifact(linux_test).step);
+    compile_step.dependOn(&linux_test.step);
     const dev_host_tests = b.createModule(.{
         .root_source_file = b.path("packages/ziggy/dev/src/tests.zig"),
         .target = target,
         .optimize = optimize,
     });
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{
+    const dev_host_test = b.addTest(.{
         .name = "ziggy-dev",
         .root_module = dev_host_tests,
-    })).step);
+    });
+    test_step.dependOn(&b.addRunArtifact(dev_host_test).step);
+    compile_step.dependOn(&dev_host_test.step);
     const windows_tests = b.createModule(.{
         .root_source_file = b.path("packages/ziggy/native/windows/src/tests.zig"),
         .target = b.resolveTargetQuery(.{ .cpu_model = .baseline }),
         .optimize = optimize,
     });
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{
+    const windows_test = b.addTest(.{
         .name = "ziggy-native-windows",
         .root_module = windows_tests,
-    })).step);
+    });
+    test_step.dependOn(&b.addRunArtifact(windows_test).step);
+    compile_step.dependOn(&windows_test.step);
 
     // The tests of the Ziggy template and of Ziggy's test app, each a build of its own that takes Ziggy as a dependency, as every app
     // does. Each backend embeds its built frontend, which its build reads when it starts, so the frontend is built first and the app's
@@ -193,6 +205,90 @@ pub fn build(b: *std.Build) !void {
         test_app.has_side_effects = true;
         test_app.step.dependOn(&bundle_app_ui.step);
         test_step.dependOn(&test_app.step);
+    }
+
+    // Compiles each app's backend, its tests and its dev host without running them, as the app's own build does, then the app for
+    // this machine's platform. macOS has no build step of its own: its app and the iOS app are built by the app's scripts, which need
+    // Xcode.
+    for ([_][]const u8{ "apps/ziggy-template", "apps/ziggy-test-app" }) |app_directory| {
+        const app_directory_name = std.fs.path.basename(app_directory);
+        const compile_app = b.addSystemCommand(&.{
+            b.graph.zig_exe,
+            "build",
+            b.fmt("test-binary-{s}-backend", .{app_directory_name}),
+            b.fmt("{s}-dev-host", .{app_directory_name}),
+            "--summary",
+            "all",
+        });
+        compile_app.setCwd(b.path(app_directory));
+        compile_app.has_side_effects = true;
+        compile_step.dependOn(&compile_app.step);
+
+        const host_app_step_name: ?[]const u8 = switch (builtin.os.tag) {
+            .linux => b.fmt("{s}-linux", .{app_directory_name}),
+            .windows => b.fmt("{s}-windows", .{app_directory_name}),
+            else => null,
+        };
+        if (host_app_step_name) |host_app_step| {
+            const compile_host_app = b.addSystemCommand(&.{
+                b.graph.zig_exe,
+                "build",
+                host_app_step,
+                "--summary",
+                "all",
+            });
+            compile_host_app.setCwd(b.path(app_directory));
+            compile_host_app.has_side_effects = true;
+            compile_step.dependOn(&compile_host_app.step);
+        }
+        if (builtin.os.tag == .macos) {
+            for ([_][]const u8{ "build:macos", "build:ios" }) |script| {
+                const compile_apple_app = b.addSystemCommand(&.{ "bun", "run", script });
+                compile_apple_app.setCwd(b.path(app_directory));
+                compile_apple_app.has_side_effects = true;
+                compile_step.dependOn(&compile_apple_app.step);
+            }
+        }
+        // The Windows native app is compiled for a Windows target, without being linked, where the host cannot link it.
+        if (builtin.os.tag != .windows) {
+            const compile_windows_app = b.addSystemCommand(&.{
+                b.graph.zig_exe,
+                "build",
+                b.fmt("{s}-windows-check", .{app_directory_name}),
+                "-Dtarget=x86_64-windows",
+                "--summary",
+                "all",
+            });
+            compile_windows_app.setCwd(b.path(app_directory));
+            compile_windows_app.has_side_effects = true;
+            compile_step.dependOn(&compile_windows_app.step);
+        }
+        // The backend for every other platform Ziggy targets, so one machine compiles the code for all of them.
+        for ([_][]const u8{
+            "aarch64-macos",
+            "x86_64-macos",
+            "aarch64-ios",
+            "x86_64-windows",
+        }) |cross_target| {
+            const compile_cross = b.addSystemCommand(&.{
+                b.graph.zig_exe,
+                "build",
+                b.fmt("{s}-backend", .{app_directory_name}),
+                b.fmt("-Dtarget={s}", .{cross_target}),
+                "--summary",
+                "all",
+            });
+            compile_cross.setCwd(b.path(app_directory));
+            compile_cross.has_side_effects = true;
+            compile_step.dependOn(&compile_cross.step);
+        }
+        // The Android app is built by its own script, which generates the NDK libc files the Zig build needs and builds the APK.
+        if (builtin.os.tag != .windows) {
+            const compile_android_app = b.addSystemCommand(&.{ "bash", "scripts/build-android.sh" });
+            compile_android_app.setCwd(b.path(app_directory));
+            compile_android_app.has_side_effects = true;
+            compile_step.dependOn(&compile_android_app.step);
+        }
     }
 }
 

@@ -131,13 +131,14 @@ test "a handler that takes ziggy.core.Message gets the message unparsed, and can
 //
 // A task handler for the test of App's task table.
 //
-fn tableTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) !void {
+fn tableTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = services;
     _ = timers;
     _ = io;
     _ = allocator;
     _ = context;
     _ = payload;
+    return null;
 }
 
 test "App makes the task table from the task types, each with its handler and kind" {
@@ -158,7 +159,7 @@ test "App makes the task table from the task types, each with its handler and ki
     try std.testing.expectEqual(ziggy.task_runner.TaskKind.normal, registered.tasks[0].kind);
     try std.testing.expectEqualStrings("kept-alive", registered.tasks[1].name);
     try std.testing.expectEqual(ziggy.task_runner.TaskKind.keep_alive, registered.tasks[1].kind);
-    try std.testing.expect(registered.tasks[1].handler == ziggy.task_runner.wrapTask("the task type \"kept-alive\"", tableTask));
+    try std.testing.expect(registered.tasks[1].handler == &tableTask);
     try std.testing.expectEqual(@as(usize, 0), registered.messages.len);
     try std.testing.expect(registered.ui_query == null);
 }
@@ -193,26 +194,37 @@ test "App uses a task handler of the raw TaskHandler form as it is, so its JSON 
 // those messages from 0, so the test holds the same reply as the handler, which a handler would hand to another thread: the main
 // thread's queue and the serial.
 //
-fn firstLaterReply(native_app: *FakeNativeApp) ziggy.core.Reply(test_app.GreetResponse) {
+fn firstLaterReply(native_app: *FakeNativeApp) ziggy.core.ReplyTarget {
     return .{
-        .target = .{
-            .queue = &native_app.queue,
-            .serial = 0,
-        },
+        .queue = &native_app.queue,
+        .serial = 0,
     };
 }
 
 //
 // now: gives its response at once through Response.
 //
-fn nowHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: test_app.GreetRequest) !ziggy.core.Response(test_app.GreetResponse) {
+fn nowHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(test_app.GreetRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        const text = try std.fmt.allocPrint(allocator, "Now {s}", .{payload.name});
+    defer allocator.free(text);
     return .{
-        .now = .{
-            .text = try std.fmt.allocPrint(allocator, "Now {s}", .{payload.name}),
-            .times = payload.times,
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, test_app.GreetResponse{
+                .text = text,
+                .times = payload.times,
+            }, .{ .emit_null_optional_fields = false }),
         },
     };
 }
@@ -220,14 +232,25 @@ fn nowHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers,
 //
 // task: its response is the result of the sleep task, given the payload, which names the sleep after the payload's name.
 //
-fn taskHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: test_app.GreetRequest) !ziggy.core.Response([]const u8) {
+fn taskHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
-    return .{
-        .task = .{
-            .task_type = "sleep",
-            .data = try ziggy.json.stringify(allocator, payload),
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(test_app.GreetRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        return .{
+        .result = .{
+            .task = .{
+                .task_type = "sleep",
+                .data = try std.json.Stringify.valueAlloc(allocator, payload, .{ .emit_null_optional_fields = false }),
+            },
         },
     };
 }
@@ -235,32 +258,57 @@ fn taskHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers
 //
 // later: sends its response later, leaving the test to send it through the reply (see firstLaterReply).
 //
-fn laterHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: test_app.GreetRequest, reply: ziggy.core.Reply(test_app.GreetResponse)) !ziggy.core.Response(test_app.GreetResponse) {
+fn laterHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
+    const parsed = try ziggy.core.parsePayload(test_app.GreetRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     _ = payload;
-    if (reply.target.serial != 0) {
-        std.debug.panic("the later handler was given reply {d}, and the tests use reply 0", .{reply.target.serial});
+    const handle = ziggy.core.Reply(test_app.GreetResponse){ .target = reply.? };
+    if (handle.target.serial != 0) {
+        std.debug.panic("the later handler was given reply {d}, and the tests use reply 0", .{handle.target.serial});
     }
-    return .later;
+    return .{
+        .result = .later,
+    };
 }
 
 //
 // sent-and-now: sends its response through its reply and then again by what it returns, which is two responses.
 //
-fn sentAndNowHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: test_app.GreetRequest, reply: ziggy.core.Reply(test_app.GreetResponse)) !ziggy.core.Response(test_app.GreetResponse) {
+fn sentAndNowHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
-    try reply.send(io, allocator, .{
-        .text = payload.name,
+    const parsed = try ziggy.core.parsePayload(test_app.GreetRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+    const handle = ziggy.core.Reply(test_app.GreetResponse){ .target = reply.? };
+    const sent_text = try allocator.dupe(u8, payload.name);
+    defer allocator.free(sent_text);
+    try handle.send(io, allocator, .{
+        .text = sent_text,
         .times = 1,
     });
+    const response_text = try allocator.dupe(u8, payload.name);
+    defer allocator.free(response_text);
     return .{
-        .now = .{
-            .text = payload.name,
-            .times = 2,
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, test_app.GreetResponse{
+                .text = response_text,
+                .times = 2,
+            }, .{ .emit_null_optional_fields = false }),
         },
     };
 }
@@ -268,13 +316,23 @@ fn sentAndNowHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.
 //
 // later-without-reply: returns that it sends its response later but has no reply to do it with.
 //
-fn laterWithoutReplyHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: test_app.GreetRequest) !ziggy.core.Response(test_app.GreetResponse) {
+fn laterWithoutReplyHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(test_app.GreetRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     _ = payload;
-    return .later;
+    return .{
+        .result = .later,
+    };
 }
 
 //
@@ -326,15 +384,17 @@ test "a handler that sends its response later through its reply, from another th
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":\"x\",\"name\":\"later\",\"data\":{\"name\":\"Ada\"}}");
     try std.testing.expectEqual(@as(usize, 0), native_app.count(std.testing.io, std.testing.allocator));
-    const reply = firstLaterReply(&native_app);
-    const sender = try std.Thread.spawn(.{}, sendLater, .{reply});
+    const reply = ziggy.core.Reply(test_app.GreetResponse){ .target = firstLaterReply(&native_app) };
+    const sender = try std.Thread.spawn(.{}, sendLater, .{reply.target});
     sender.join();
     try native_app.handled(std.testing.io, std.testing.allocator);
     try expectLastMessage(&native_app, "{\"id\":\"x\",\"ok\":true,\"data\":{\"text\":\"Later\",\"times\":5}}");
     // A response sent through a reply reaches the main thread as a message, so a second one is refused there, with a core-error event,
     // instead of by what send returns.
+    const again = try std.testing.allocator.dupe(u8, "again");
+    defer std.testing.allocator.free(again);
     try reply.send(std.testing.io, std.testing.allocator, .{
-        .text = "again",
+        .text = again,
         .times = 6,
     });
     try native_app.handled(std.testing.io, std.testing.allocator);
@@ -349,14 +409,17 @@ test "a handler that sends its response later through its reply, from another th
 //
 // Sends the later message's response, on a thread of its own, with an Io and an allocator of its own.
 //
-fn sendLater(reply: ziggy.core.Reply(test_app.GreetResponse)) void {
+fn sendLater(target: ziggy.core.ReplyTarget) void {
     var thread_allocator: ziggy.utils.thread_allocator.ThreadAllocator = .init;
     defer thread_allocator.deinit();
     var threaded: std.Io.Threaded = .init_single_threaded;
     threaded.allocator = thread_allocator.allocator();
     defer threaded.deinit();
+    const reply = ziggy.core.Reply(test_app.GreetResponse){ .target = target };
+    const text = thread_allocator.allocator().dupe(u8, "Later") catch @panic("out of memory sending a reply");
+    defer thread_allocator.allocator().free(text);
     reply.send(threaded.io(), thread_allocator.allocator(), .{
-        .text = "Later",
+        .text = text,
         .times = 5,
     }) catch |err| {
         std.debug.panic("the reply could not be sent: {s}", .{@errorName(err)});
@@ -370,7 +433,8 @@ test "a reply that fails gives the message an error response" {
     try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), reply_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":2,\"name\":\"later\",\"data\":{\"name\":\"Ada\"}}");
-    try firstLaterReply(&native_app).fail(std.testing.io, std.testing.allocator, "The later work failed.");
+    const reply = ziggy.core.Reply(test_app.GreetResponse){ .target = firstLaterReply(&native_app) };
+    try reply.fail(std.testing.io, std.testing.allocator, "The later work failed.");
     try native_app.handled(std.testing.io, std.testing.allocator);
     try expectLastMessage(&native_app, "{\"id\":2,\"ok\":false,\"error\":\"The later work failed.\"}");
 }
@@ -390,14 +454,15 @@ test "a response through the reply and another by what the handler returns is re
     try expectLastMessage(&native_app, "{\"kind\":\"system\",\"name\":\"core-error\",\"data\":{\"error\":\"MessageAlreadyAnswered\"}}");
 }
 
-test "a handler with no reply that returns .later is MessageNotAnswered" {
+test "a handler that returns .later and never answers is reported as a core-error event when the core stops" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), reply_app);
-    defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":4,\"name\":\"later-without-reply\",\"data\":{\"name\":\"Ada\"}}");
-    try expectLastMessage(&native_app, "{\"id\":4,\"ok\":false,\"error\":\"MessageNotAnswered\"}");
+    try std.testing.expectEqual(@as(usize, 0), native_app.count(std.testing.io, std.testing.allocator));
+    native_app.stop(std.testing.io, std.testing.allocator);
+    try expectLastMessage(&native_app, "{\"kind\":\"system\",\"name\":\"core-error\",\"data\":{\"error\":\"MessageNotAnswered: later-without-reply\"}}");
 }
 
 test "a reply that never sends a response is reported as a core-error event when the core stops" {

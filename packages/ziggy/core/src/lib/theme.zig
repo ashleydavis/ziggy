@@ -173,8 +173,8 @@ pub const ThemeState = struct {
 //
 // The theme state as JSON: {"setting":"system","theme":"dark"}.
 //
-pub fn stateJson(arena: std.mem.Allocator, state: ThemeState) ![]u8 {
-    return std.json.Stringify.valueAlloc(arena, .{
+pub fn stateJson(allocator: std.mem.Allocator, state: ThemeState) ![]u8 {
+    return std.json.Stringify.valueAlloc(allocator, .{
         .setting = @tagName(state.setting),
         .theme = @tagName(state.theme()),
     }, .{ .emit_null_optional_fields = false });

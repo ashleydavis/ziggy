@@ -37,12 +37,9 @@ fn writeKeys(init: std.process.Init, path: []const u8, prefix: []const u8) !void
 
     var number: usize = 0;
     while (number < 100) : (number += 1) {
-        var arena_state = std.heap.ArenaAllocator.init(init.gpa);
-        defer arena_state.deinit();
         {
-            const arena = arena_state.allocator();
-            const key = try std.fmt.allocPrint(arena, "{s}.k{d}", .{ prefix, number });
-            try config_state.config.set(arena, io, path, key, @as(i64, @intCast(number)));
+            const key = try std.fmt.allocPrint(allocator, "{s}.k{d}", .{ prefix, number });
+            try config_state.config.set(allocator, io, path, key, @as(i64, @intCast(number)));
         }
     }
 }

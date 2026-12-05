@@ -17,34 +17,35 @@ const getQueueBackend = task_queue.queue_backend.getQueueBackend;
 const TaskQueue = task_queue.task_queue.TaskQueue;
 const Timers = ziggy.timers.Timers;
 
-fn echoHandler(allocator: std.mem.Allocator, io: std.Io, timers: ziggy.timers.Timers, log: logging.ILog, data: std.json.Value, context: types.ITaskContext) anyerror!std.json.Value {
+fn echoHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     var event: std.json.ObjectMap = .empty;
+    defer event.deinit(allocator);
     try event.put(allocator, "type", .{ .string = "registered-hello" });
-    context.sendEvent(io, allocator, log, .{ .object = event });
+    try services.sendEvent(io, allocator, std.json.Value{ .object = event });
     var outputs: std.json.ObjectMap = .empty;
-    try outputs.put(allocator, "taskId", .{ .string = context.taskId });
+    defer outputs.deinit(allocator);
+    try outputs.put(allocator, "taskId", .{ .string = context.task_id });
     try outputs.put(allocator, "echo", data);
-    return .{ .object = outputs };
+    return try std.json.Stringify.valueAlloc(allocator, std.json.Value{ .object = outputs }, .{ .emit_null_optional_fields = false });
 }
 
-fn waitForCancelHandler(allocator: std.mem.Allocator, io: std.Io, timers: ziggy.timers.Timers, log: logging.ILog, data: std.json.Value, context: types.ITaskContext) anyerror!std.json.Value {
-    _ = log;
+fn waitForCancelHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
+    _ = context;
     _ = data;
-    while (!context.isCancelled(io, allocator)) {
+    while (!services.isCancelled(io, allocator)) {
         try io.sleep(.fromMilliseconds(1), .awake);
     }
     return error.Cancelled;
 }
 
-fn childHandler(allocator: std.mem.Allocator, io: std.Io, timers: ziggy.timers.Timers, log: logging.ILog, data: std.json.Value, context: types.ITaskContext) anyerror!std.json.Value {
-    _ = log;
+fn childHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
+    _ = services;
     _ = timers;
-    _ = allocator;
     _ = io;
     _ = context;
-    return data;
+    return try std.json.Stringify.valueAlloc(allocator, data, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -58,11 +59,11 @@ fn addUpChild(context: ?*anyopaque, io: std.Io, allocator: std.mem.Allocator, _:
     sum.* += result.outputs.?.integer;
 }
 
-fn parentHandler(allocator: std.mem.Allocator, io: std.Io, timers: ziggy.timers.Timers, log: logging.ILog, data: std.json.Value, context: types.ITaskContext) anyerror!std.json.Value {
+fn parentHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
     const console_log = logging.mute_log.MuteLog.init();
-    _ = log;
+    _ = context;
     _ = data;
-    const queue = try TaskQueue.init(allocator, context.uuidGenerator, "registered-parent");
+    const queue = try TaskQueue.init(allocator, services.task.worker.uuid_generator, "registered-parent");
     defer queue.deinit(io, allocator, console_log);
     var sum: i64 = 0;
     _ = try queue.onTaskComplete(allocator, .{
@@ -71,49 +72,51 @@ fn parentHandler(allocator: std.mem.Allocator, io: std.Io, timers: ziggy.timers.
     });
     var index: i64 = 1;
     while (index <= 3) : (index += 1) {
-        _ = try queue.addTask(io, allocator, console_log, "registered-child", .{ .integer = index }, null, null);
+        const child_id = try queue.addTask(io, allocator, console_log, "registered-child", .{ .integer = index }, null, null);
+        allocator.free(child_id);
     }
     try queue.awaitAllTasks(io, allocator, timers, console_log);
-    return .{ .integer = sum };
+    return try std.json.Stringify.valueAlloc(allocator, std.json.Value{ .integer = sum }, .{ .emit_null_optional_fields = false });
 }
 
 //
 // A task that queues a task through its worker's backend, as a handler written against task-queue does, and returns which task it
 // queued.
 //
-fn queueThroughBackendTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) ![]const u8 {
+fn queueThroughBackendTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     const console_log = logging.mute_log.MuteLog.init();
     _ = services;
     _ = timers;
     _ = context;
     _ = payload;
     const backend = try getQueueBackend();
-    return try backend.addTask(allocator, io, console_log, "child-report", .null, "backend-source", null, null);
+    const id = try backend.addTask(allocator, io, console_log, "child-report", .null, "backend-source", null, null);
+    allocator.free(id);
+    return try std.json.Stringify.valueAlloc(allocator, "queued", .{ .emit_null_optional_fields = false });
 }
 
 //
 // The child the task above queues.
 //
-fn childReportTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) ![]const u8 {
+fn childReportTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
     _ = context;
     _ = payload;
-    return "child ran";
+    return try std.json.Stringify.valueAlloc(allocator, "child ran", .{ .emit_null_optional_fields = false });
 }
 
 //
 // The task types of these tests written against the task queue, as an app lists them.
 //
 const queue_tasks = [_]ziggy.task_runner.TaskHandlerEntry{
-    .{ .name = "registered-echo", .handler = ziggy.task_runner.fromQueueHandler(echoHandler) },
-    .{ .name = "registered-wait", .handler = ziggy.task_runner.fromQueueHandler(waitForCancelHandler) },
-    .{ .name = "registered-parent", .handler = ziggy.task_runner.fromQueueHandler(parentHandler) },
-    .{ .name = "registered-child", .handler = ziggy.task_runner.fromQueueHandler(childHandler) },
-    .{ .name = "queue-through-backend", .handler = ziggy.task_runner.wrapTask("queue-through-backend", queueThroughBackendTask) },
-    .{ .name = "child-report", .handler = ziggy.task_runner.wrapTask("child-report", childReportTask) },
+    .{ .name = "registered-echo", .handler = echoHandler },
+    .{ .name = "registered-wait", .handler = waitForCancelHandler },
+    .{ .name = "registered-parent", .handler = parentHandler },
+    .{ .name = "registered-child", .handler = childHandler },
+    .{ .name = "queue-through-backend", .handler = queueThroughBackendTask },
+    .{ .name = "child-report", .handler = childReportTask },
 };
 
 //

@@ -1,6 +1,16 @@
 const std = @import("std");
 const pickers = @import("../lib/pickers.zig");
 
+//
+// Frees a zenity command line.
+//
+fn freeArgv(allocator: std.mem.Allocator, argv: []const []const u8) void {
+    for (argv) |argument| {
+        allocator.free(argument);
+    }
+    allocator.free(argv);
+}
+
 test "the kinds of dialog are numbered as ziggy.h numbers them, and any other number is none" {
     try std.testing.expectEqual(pickers.Kind.open_files, pickers.kindFromInt(0).?);
     try std.testing.expectEqual(pickers.Kind.save_file, pickers.kindFromInt(1).?);
@@ -10,9 +20,8 @@ test "the kinds of dialog are numbered as ziggy.h numbers them, and any other nu
 }
 
 test "a dialog to open files lets several be chosen, one path to a line, under the title given" {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    const argv = try pickers.zenityArgv(arena.allocator(), .open_files, "Pick photos", null);
+    const argv = try pickers.zenityArgv(std.testing.allocator, .open_files, "Pick photos", null);
+    defer freeArgv(std.testing.allocator, argv);
     try std.testing.expectEqual(@as(usize, 5), argv.len);
     try std.testing.expectEqualStrings("zenity", argv[0]);
     try std.testing.expectEqualStrings("--file-selection", argv[1]);
@@ -22,24 +31,23 @@ test "a dialog to open files lets several be chosen, one path to a line, under t
 }
 
 test "a dialog to save suggests the initial name, and a folder dialog chooses folders" {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    const save = try pickers.zenityArgv(arena.allocator(), .save_file, null, "notes.txt");
+    const save = try pickers.zenityArgv(std.testing.allocator, .save_file, null, "notes.txt");
+    defer freeArgv(std.testing.allocator, save);
     try std.testing.expectEqual(@as(usize, 5), save.len);
     try std.testing.expectEqualStrings("--title=Save As", save[2]);
     try std.testing.expectEqualStrings("--save", save[3]);
     try std.testing.expectEqualStrings("--filename=notes.txt", save[4]);
 
-    const folder = try pickers.zenityArgv(arena.allocator(), .folder, null, "ignored.txt");
+    const folder = try pickers.zenityArgv(std.testing.allocator, .folder, null, "ignored.txt");
+    defer freeArgv(std.testing.allocator, folder);
     try std.testing.expectEqual(@as(usize, 4), folder.len);
     try std.testing.expectEqualStrings("--title=Select Folder", folder[2]);
     try std.testing.expectEqualStrings("--directory", folder[3]);
 }
 
 test "a dialog to open files has its own default title" {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    const argv = try pickers.zenityArgv(arena.allocator(), .open_files, null, null);
+    const argv = try pickers.zenityArgv(std.testing.allocator, .open_files, null, null);
+    defer freeArgv(std.testing.allocator, argv);
     try std.testing.expectEqualStrings("--title=Select Files", argv[2]);
 }
 

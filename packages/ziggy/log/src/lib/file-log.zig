@@ -108,17 +108,21 @@ pub const FileLog = struct {
     pub fn start(allocator: std.mem.Allocator, io: std.Io, config: IFileLogConfig) !*FileLog {
         const start_ms = std.Io.Clock.real.now(io).toMilliseconds();
         try std.Io.Dir.cwd().createDirPath(io, config.logs_dir);
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const start_iso = try (Date{ .epochMilliseconds = start_ms }).toISOString(arena);
-        const file_timestamp = try arena.dupe(u8, start_iso[0..19]);
+        const start_iso = try (Date{ .epochMilliseconds = start_ms }).toISOString(allocator);
+        defer allocator.free(start_iso);
+        const file_timestamp = try allocator.dupe(u8, start_iso[0..19]);
+        defer allocator.free(file_timestamp);
         std.mem.replaceScalar(u8, file_timestamp, ':', '-');
         std.mem.replaceScalar(u8, file_timestamp, '.', '-');
-        const pid_text = try std.fmt.allocPrint(arena, "{d}", .{process_id()});
-        const log_file = try std.fs.path.join(allocator, &.{ config.logs_dir, try std.mem.concat(arena, u8, &.{ config.file_prefix, "-", file_timestamp, "-", pid_text, ".log" }) });
+        const pid_text = try std.fmt.allocPrint(allocator, "{d}", .{process_id()});
+        defer allocator.free(pid_text);
+        const log_name = try std.mem.concat(allocator, u8, &.{ config.file_prefix, "-", file_timestamp, "-", pid_text, ".log" });
+        defer allocator.free(log_name);
+        const log_file = try std.fs.path.join(allocator, &.{ config.logs_dir, log_name });
         errdefer allocator.free(log_file);
-        const error_log_file = try std.fs.path.join(allocator, &.{ config.logs_dir, try std.mem.concat(arena, u8, &.{ config.file_prefix, "-", file_timestamp, "-", pid_text, "-errors.log" }) });
+        const error_log_name = try std.mem.concat(allocator, u8, &.{ config.file_prefix, "-", file_timestamp, "-", pid_text, "-errors.log" });
+        defer allocator.free(error_log_name);
+        const error_log_file = try std.fs.path.join(allocator, &.{ config.logs_dir, error_log_name });
         errdefer allocator.free(error_log_file);
         const logger = try allocator.create(FileLog);
         errdefer allocator.destroy(logger);
@@ -134,21 +138,26 @@ pub const FileLog = struct {
                 .tools_enabled = config.tools,
             },
         };
-        const common_header = try buildCommonHeader(arena, io, config, start_iso);
+        const common_header = try buildCommonHeader(allocator, io, config, start_iso);
+        defer allocator.free(common_header);
+        const header = try std.mem.concat(allocator, u8, &.{ rule_line, "\n", config.title, "\n", common_header, log_start_marker, "\n" });
+        defer allocator.free(header);
         try std.Io.Dir.cwd().writeFile(io, .{
             .sub_path = log_file,
-            .data = try std.mem.concat(arena, u8, &.{ rule_line, "\n", config.title, "\n", common_header, log_start_marker, "\n" }),
+            .data = header,
         });
+        const error_header = try std.mem.concat(allocator, u8, &.{
+            rule_line,
+            "\n",
+            config.title,
+            " (errors)\n",
+            common_header,
+            "If this file contains nothing below, it means there were no errors.\n\n--- Error Log Start ---\n",
+        });
+        defer allocator.free(error_header);
         try std.Io.Dir.cwd().writeFile(io, .{
             .sub_path = error_log_file,
-            .data = try std.mem.concat(arena, u8, &.{
-                rule_line,
-                "\n",
-                config.title,
-                " (errors)\n",
-                common_header,
-                "If this file contains nothing below, it means there were no errors.\n\n--- Error Log Start ---\n",
-            }),
+            .data = error_header,
         });
         return logger;
     }
@@ -178,24 +187,25 @@ pub const FileLog = struct {
         self.is_closed = true;
         var thread_allocator: ThreadAllocator = .init;
         defer thread_allocator.deinit();
-        var arena_state = std.heap.ArenaAllocator.init(thread_allocator.allocator());
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
+        const allocator = thread_allocator.allocator();
         const end_ms = std.Io.Clock.real.now(io).toMilliseconds();
-        const end_iso = try (Date{ .epochMilliseconds = end_ms }).toISOString(arena);
+        const end_iso = try (Date{ .epochMilliseconds = end_ms }).toISOString(allocator);
+        defer allocator.free(end_iso);
         const duration_ms = end_ms - self.start_ms;
-        const footer = try std.fmt.allocPrint(arena, "\n--- Log End ---\nCompleted: {s}\nDuration: {d}ms ({d:.2}s)\n{s}\n", .{
+        const footer = try std.fmt.allocPrint(allocator, "\n--- Log End ---\nCompleted: {s}\nDuration: {d}ms ({d:.2}s)\n{s}\n", .{
             end_iso,
             duration_ms,
             @as(f64, @floatFromInt(duration_ms)) / 1000.0,
             rule_line,
         });
+        defer allocator.free(footer);
         var first_error: ?anyerror = null;
         appendToFile(io, self.log_file, footer) catch |err| {
             first_error = err;
         };
         if (self.has_errors) {
-            const error_footer = try std.fmt.allocPrint(arena, "\n--- Error Log End ---\nCompleted: {s}\n{s}\n", .{ end_iso, rule_line });
+            const error_footer = try std.fmt.allocPrint(allocator, "\n--- Error Log End ---\nCompleted: {s}\n{s}\n", .{ end_iso, rule_line });
+            defer allocator.free(error_footer);
             appendToFile(io, self.error_log_file, error_footer) catch |err| {
                 first_error = first_error orelse err;
             };
@@ -245,29 +255,30 @@ pub const FileLog = struct {
         if (!self.is_closed) {
             var thread_allocator: ThreadAllocator = .init;
             defer thread_allocator.deinit();
-            var arena_state = std.heap.ArenaAllocator.init(thread_allocator.allocator());
-            defer arena_state.deinit();
-            const arena = arena_state.allocator();
+            const allocator = thread_allocator.allocator();
             var threaded: std.Io.Threaded = .init_single_threaded;
-            threaded.allocator = arena;
+            threaded.allocator = allocator;
             defer threaded.deinit();
             const io = threaded.io();
             const now_ms = std.Io.Clock.real.now(io).toMilliseconds();
             switch (line.level) {
                 .tool => if (line.tool_output) |output| {
-                    self.writeToolStream(io, arena, now_ms, line.message, "stdout", output.stdout);
-                    self.writeToolStream(io, arena, now_ms, line.message, "stderr", output.stderr);
+                    self.writeToolStream(io, allocator, now_ms, line.message, "stdout", output.stdout);
+                    self.writeToolStream(io, allocator, now_ms, line.message, "stderr", output.stderr);
                 },
                 .exception => {
                     var text = line.message;
+                    var owned_text: ?[]u8 = null;
+                    defer if (owned_text) |allocated| allocator.free(allocated);
                     if (line.error_text) |error_text| {
                         if (error_text.len > 0) {
-                            text = std.fmt.allocPrint(arena, "{s}\n{s}", .{ line.message, error_text }) catch @panic("out of memory writing a log line");
+                            owned_text = std.fmt.allocPrint(allocator, "{s}\n{s}", .{ line.message, error_text }) catch @panic("out of memory writing a log line");
+                            text = owned_text.?;
                         }
                     }
-                    self.writeEntry(io, arena, now_ms, line.level, text);
+                    self.writeEntry(io, allocator, now_ms, line.level, text);
                 },
-                else => self.writeEntry(io, arena, now_ms, line.level, line.message),
+                else => self.writeEntry(io, allocator, now_ms, line.level, line.message),
             }
         }
         self.console_log.writeLine(line);
@@ -276,21 +287,23 @@ pub const FileLog = struct {
     //
     // Writes `== <tool> <stream> ==` and what the tool wrote to it, when it wrote anything, as one entry of the log file.
     //
-    fn writeToolStream(self: *FileLog, io: std.Io, arena: std.mem.Allocator, now_ms: i64, tool_name: []const u8, stream: []const u8, text: ?[]const u8) void {
+    fn writeToolStream(self: *FileLog, io: std.Io, allocator: std.mem.Allocator, now_ms: i64, tool_name: []const u8, stream: []const u8, text: ?[]const u8) void {
         const written = text orelse return;
         if (written.len == 0) {
             return;
         }
-        const entry_text = std.fmt.allocPrint(arena, "== {s} {s} ==\n{s}", .{ tool_name, stream, written }) catch @panic("out of memory writing a log line");
-        self.writeEntry(io, arena, now_ms, .tool, entry_text);
+        const entry_text = std.fmt.allocPrint(allocator, "== {s} {s} ==\n{s}", .{ tool_name, stream, written }) catch @panic("out of memory writing a log line");
+        defer allocator.free(entry_text);
+        self.writeEntry(io, allocator, now_ms, .tool, entry_text);
     }
 
     //
     // Appends one entry to the log file, and to the error log file for an error, an exception or a warning. A failed write is reported
     // on stderr, because logging must never stop what is being logged.
     //
-    fn writeEntry(self: *FileLog, io: std.Io, arena: std.mem.Allocator, now_ms: i64, level: LogLevel, text: []const u8) void {
-        const entry = formatEntry(arena, now_ms, level, text) catch @panic("out of memory writing a log line");
+    fn writeEntry(self: *FileLog, io: std.Io, allocator: std.mem.Allocator, now_ms: i64, level: LogLevel, text: []const u8) void {
+        const entry = formatEntry(allocator, now_ms, level, text) catch @panic("out of memory writing a log line");
+        defer allocator.free(entry);
         appendToFile(io, self.log_file, entry) catch |err| {
             console.errorFormat("Could not write to the log file {s}: {s}", .{ self.log_file, @errorName(err) });
         };
@@ -361,9 +374,9 @@ pub const FileLog = struct {
         // The chain, however long, is written with an allocator made for the call.
         var thread_allocator: ThreadAllocator = .init;
         defer thread_allocator.deinit();
-        var arena_state = std.heap.ArenaAllocator.init(thread_allocator.allocator());
-        defer arena_state.deinit();
-        const chain = wrapped_error.formatErrorChain(arena_state.allocator(), err) catch @panic("out of memory writing an error");
+        const allocator = thread_allocator.allocator();
+        const chain = wrapped_error.formatErrorChain(allocator, err) catch @panic("out of memory writing an error");
+        defer allocator.free(chain);
         self.writeLine(.{
             .level = .exception,
             .message = message,
@@ -483,10 +496,12 @@ pub fn readLogDetails(allocator: std.mem.Allocator, io: std.Io, log_file_path: [
 //
 // Formats an entry of a log file: [<time>] [<LEVEL>] <text> and a newline.
 //
-fn formatEntry(arena: std.mem.Allocator, now_ms: i64, level: LogLevel, text: []const u8) ![]const u8 {
-    const timestamp = try (Date{ .epochMilliseconds = now_ms }).toISOString(arena);
-    const upper_level = try std.ascii.allocUpperString(arena, @tagName(level));
-    return std.fmt.allocPrint(arena, "[{s}] [{s}] {s}\n", .{ timestamp, upper_level, text });
+fn formatEntry(allocator: std.mem.Allocator, now_ms: i64, level: LogLevel, text: []const u8) ![]const u8 {
+    const timestamp = try (Date{ .epochMilliseconds = now_ms }).toISOString(allocator);
+    defer allocator.free(timestamp);
+    const upper_level = try std.ascii.allocUpperString(allocator, @tagName(level));
+    defer allocator.free(upper_level);
+    return std.fmt.allocPrint(allocator, "[{s}] [{s}] {s}\n", .{ timestamp, upper_level, text });
 }
 
 //
@@ -507,19 +522,23 @@ fn appendToFile(io: std.Io, file_path: []const u8, content: []const u8) !void {
 // The part of both headers after the title: the start time, the command line, the working directory, the system information and
 // the program's own lines, ending with a blank line.
 //
-fn buildCommonHeader(arena: std.mem.Allocator, io: std.Io, config: IFileLogConfig, start_iso: []const u8) ![]const u8 {
-    var allocating_writer = std.Io.Writer.Allocating.init(arena);
+fn buildCommonHeader(allocator: std.mem.Allocator, io: std.Io, config: IFileLogConfig, start_iso: []const u8) ![]const u8 {
+    var allocating_writer = std.Io.Writer.Allocating.init(allocator);
     const writer = &allocating_writer.writer;
     try writer.print("Started: {s}\n", .{start_iso});
     if (config.command) |command| {
         try writer.print("Command: {s}\n", .{command});
     }
-    try writer.print("Working Directory: {s}\n", .{try std.process.currentPathAlloc(io, arena)});
+    const working_directory = try std.process.currentPathAlloc(io, allocator);
+    defer allocator.free(working_directory);
+    try writer.print("Working Directory: {s}\n", .{working_directory});
     try writer.print("{s}\n\n", .{rule_line});
     try writer.writeAll("--- System Information ---\n");
     try writer.print("Platform: {s}\n", .{platformName()});
     try writer.print("Architecture: {s}\n", .{architectureName()});
-    try writer.print("OS Release: {s}\n", .{try osRelease(arena)});
+    const os_release = try osRelease(allocator);
+    defer allocator.free(os_release);
+    try writer.print("OS Release: {s}\n", .{os_release});
     try writer.print("Zig Version: {s}\n", .{builtin.zig_version_string});
     if (config.version) |version| {
         try writer.print("Version: {s}\n", .{version});
@@ -531,7 +550,7 @@ fn buildCommonHeader(arena: std.mem.Allocator, io: std.Io, config: IFileLogConfi
         }
         try writer.writeAll("\n");
     }
-    return allocating_writer.written();
+    return try allocating_writer.toOwnedSlice();
 }
 
 //
@@ -562,15 +581,15 @@ fn architectureName() []const u8 {
 //
 // The release of the operating system (`os.release()`).
 //
-fn osRelease(arena: std.mem.Allocator) ![]const u8 {
+fn osRelease(allocator: std.mem.Allocator) ![]const u8 {
     if (builtin.os.tag == .windows) {
         var version_info: std.os.windows.RTL_OSVERSIONINFOW = undefined;
         version_info.dwOSVersionInfoSize = @sizeOf(std.os.windows.RTL_OSVERSIONINFOW);
         if (std.os.windows.ntdll.RtlGetVersion(&version_info) != .SUCCESS) {
-            return "unknown";
+            return allocator.dupe(u8, "unknown");
         }
-        return std.fmt.allocPrint(arena, "{d}.{d}.{d}", .{ version_info.dwMajorVersion, version_info.dwMinorVersion, version_info.dwBuildNumber });
+        return std.fmt.allocPrint(allocator, "{d}.{d}.{d}", .{ version_info.dwMajorVersion, version_info.dwMinorVersion, version_info.dwBuildNumber });
     }
     const uname = std.posix.uname();
-    return arena.dupe(u8, std.mem.sliceTo(&uname.release, 0));
+    return allocator.dupe(u8, std.mem.sliceTo(&uname.release, 0));
 }

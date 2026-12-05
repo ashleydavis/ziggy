@@ -274,11 +274,11 @@ test "each option of a console log turns on only its own lines" {
 }
 
 test "a console log writes a long tool output, event and error chain whole" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
     var stdout_capture = std.Io.Writer.Allocating.init(allocator);
+    defer stdout_capture.deinit();
     var stderr_capture = std.Io.Writer.Allocating.init(allocator);
+    defer stderr_capture.deinit();
     logging.console.setCapture(&stdout_capture.writer, &stderr_capture.writer);
     defer logging.console.setCapture(null, null);
     const log = logging.ConsoleLog.initWith(.{
@@ -287,18 +287,23 @@ test "a console log writes a long tool output, event and error chain whole" {
         .tools = true,
     });
     const longText = try allocator.alloc(u8, 20000);
+    defer allocator.free(longText);
     @memset(longText, 'x');
     log.tool("ffprobe", .{
         .stdout = longText,
         .stderr = null,
     });
     log.event(longText);
-    try std.testing.expectEqualStrings(try std.mem.concat(allocator, u8, &.{ "== ffprobe stdout ==\n", longText, "\n[EVENT] ", longText, "\n" }), stdout_capture.written());
+    const expected_stdout = try std.mem.concat(allocator, u8, &.{ "== ffprobe stdout ==\n", longText, "\n[EVENT] ", longText, "\n" });
+    defer allocator.free(expected_stdout);
+    try std.testing.expectEqualStrings(expected_stdout, stdout_capture.written());
 
     // An error whose message and cause together run past 16 KB.
     errors.recordError("Error", "{s}", .{longText[0..12000]});
     log.exception("Something failed", errors.throwErrorWithCause("{s}", .{longText[0..12000]}));
-    try std.testing.expectEqualStrings(try std.mem.concat(allocator, u8, &.{ "Something failed\nError: ", longText[0..12000], "\nCaused by:\nError: ", longText[0..12000], "\n" }), stderr_capture.written());
+    const expected_stderr = try std.mem.concat(allocator, u8, &.{ "Something failed\nError: ", longText[0..12000], "\nCaused by:\nError: ", longText[0..12000], "\n" });
+    defer allocator.free(expected_stderr);
+    try std.testing.expectEqualStrings(expected_stderr, stderr_capture.written());
 }
 
 // The lines the on_log test's function was called with, in order.

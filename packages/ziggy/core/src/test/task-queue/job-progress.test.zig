@@ -25,6 +25,9 @@ const EventRecorder = struct {
         _ = io;
         const self: *EventRecorder = @ptrCast(@alignCast(ptr));
         self.calls += 1;
+        if (self.lastEvent.len > 0) {
+            allocator.free(self.lastEvent);
+        }
         self.lastEvent = std.json.Stringify.valueAlloc(allocator, event, .{}) catch unreachable;
     }
 
@@ -78,19 +81,18 @@ fn makeContext(recorder: *EventRecorder, generators: *Generators) ITaskContext {
 
 test "sends the whole job with every report, so a listener that joined late learns all of it" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
     var recorder: EventRecorder = .{
         .calls = 0,
         .lastEvent = "",
     };
+    defer if (recorder.lastEvent.len > 0) std.testing.allocator.free(recorder.lastEvent);
     var generators: Generators = .{
         .uuidGenerator = .{},
         .timestampProvider = .{},
     };
     const context = makeContext(&recorder, &generators);
 
-    try sendJobProgress(arena.allocator(), std.testing.io, console_log, context, .{
+    try sendJobProgress(std.testing.allocator, std.testing.io, console_log, context, .{
         .id = "job-1",
         .name = "Importing photos",
         .cancelSource = "session-1",
@@ -102,19 +104,18 @@ test "sends the whole job with every report, so a listener that joined late lear
 
 test "carries a job that has not said what it is doing yet" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
     var recorder: EventRecorder = .{
         .calls = 0,
         .lastEvent = "",
     };
+    defer if (recorder.lastEvent.len > 0) std.testing.allocator.free(recorder.lastEvent);
     var generators: Generators = .{
         .uuidGenerator = .{},
         .timestampProvider = .{},
     };
     const context = makeContext(&recorder, &generators);
 
-    try sendJobProgress(arena.allocator(), std.testing.io, console_log, context, .{
+    try sendJobProgress(std.testing.allocator, std.testing.io, console_log, context, .{
         .id = "job-1",
         .name = "Syncing database",
     }, 5000, null);
@@ -126,19 +127,18 @@ test "carries a job that has not said what it is doing yet" {
 
 test "sends nothing for a task that carries no job tag" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
     var recorder: EventRecorder = .{
         .calls = 0,
         .lastEvent = "",
     };
+    defer if (recorder.lastEvent.len > 0) std.testing.allocator.free(recorder.lastEvent);
     var generators: Generators = .{
         .uuidGenerator = .{},
         .timestampProvider = .{},
     };
     const context = makeContext(&recorder, &generators);
 
-    try sendJobProgress(arena.allocator(), std.testing.io, console_log, context, null, 5000, "12 imported");
+    try sendJobProgress(std.testing.allocator, std.testing.io, console_log, context, null, 5000, "12 imported");
 
     try std.testing.expectEqual(@as(usize, 0), recorder.calls);
 }

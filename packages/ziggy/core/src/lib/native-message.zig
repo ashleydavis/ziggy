@@ -153,16 +153,59 @@ pub fn encode(allocator: std.mem.Allocator, call: Call, call_id: ?u64) ![]u8 {
 }
 
 //
-// Reads the JSON text of a call, with its strings in the arena.
+// Reads the JSON text of a call, with its strings allocated with the allocator. Free them with freeCall.
 //
-pub fn parse(arena: std.mem.Allocator, text: []const u8) !Call {
-    const wire = try std.json.parseFromSliceLeaky(Wire, arena, text, .{});
+pub fn parse(allocator: std.mem.Allocator, text: []const u8) !Call {
+    const parsed = try std.json.parseFromSlice(Wire, allocator, text, .{});
+    defer parsed.deinit();
+    return callFromWire(allocator, parsed.value);
+}
+
+//
+// Frees the strings of a call that parse returned.
+//
+pub fn freeCall(allocator: std.mem.Allocator, call: Call) void {
+    switch (call) {
+        .menu_action => |action| allocator.free(action),
+        .pick_paths => |pick| {
+            if (pick.title) |title| {
+                allocator.free(title);
+            }
+            if (pick.initial_name) |initial_name| {
+                allocator.free(initial_name);
+            }
+        },
+        .native_call => |native_call| {
+            allocator.free(native_call.method);
+            allocator.free(native_call.request);
+        },
+        .screenshot => |path| allocator.free(path),
+        .key_press => |key| allocator.free(key),
+        .new_window => |arguments| {
+            for (arguments) |argument| {
+                allocator.free(argument);
+            }
+            allocator.free(arguments);
+        },
+        .theme => |theme| {
+            allocator.free(theme.setting);
+            allocator.free(theme.theme);
+            allocator.free(theme.background);
+        },
+        .quit, .keep_alive, .os_version, .frontend_ready, .splash_fading, .stopped => {},
+    }
+}
+
+//
+// The call a parsed wire message names, with its strings copied onto the allocator.
+//
+fn callFromWire(allocator: std.mem.Allocator, wire: Wire) !Call {
     if (std.mem.eql(u8, wire.type, "quit")) {
         return .quit;
     }
     if (std.mem.eql(u8, wire.type, "menu-action")) {
         return .{
-            .menu_action = wire.action orelse return error.InvalidCall,
+            .menu_action = try allocator.dupe(u8, wire.action orelse return error.InvalidCall),
         };
     }
     if (std.mem.eql(u8, wire.type, "keep-alive")) {
@@ -174,43 +217,66 @@ pub fn parse(arena: std.mem.Allocator, text: []const u8) !Call {
         return .os_version;
     }
     if (std.mem.eql(u8, wire.type, "pick-paths")) {
+        const kind = wire.kind orelse return error.InvalidCall;
+        const title = if (wire.title) |value| try allocator.dupe(u8, value) else null;
+        errdefer if (title) |text| allocator.free(text);
+        const initial_name = if (wire.initialName) |value| try allocator.dupe(u8, value) else null;
         return .{
             .pick_paths = .{
-                .kind = wire.kind orelse return error.InvalidCall,
-                .title = wire.title,
-                .initial_name = wire.initialName,
+                .kind = kind,
+                .title = title,
+                .initial_name = initial_name,
             },
         };
     }
     if (std.mem.eql(u8, wire.type, "native-call")) {
+        const method = try allocator.dupe(u8, wire.method orelse return error.InvalidCall);
+        errdefer allocator.free(method);
+        const request = try allocator.dupe(u8, wire.request orelse return error.InvalidCall);
         return .{
             .native_call = .{
-                .method = wire.method orelse return error.InvalidCall,
-                .request = wire.request orelse return error.InvalidCall,
+                .method = method,
+                .request = request,
             },
         };
     }
     if (std.mem.eql(u8, wire.type, "screenshot")) {
         return .{
-            .screenshot = wire.outputPath orelse return error.InvalidCall,
+            .screenshot = try allocator.dupe(u8, wire.outputPath orelse return error.InvalidCall),
         };
     }
     if (std.mem.eql(u8, wire.type, "key-press")) {
         return .{
-            .key_press = wire.key orelse return error.InvalidCall,
+            .key_press = try allocator.dupe(u8, wire.key orelse return error.InvalidCall),
         };
     }
     if (std.mem.eql(u8, wire.type, "new-window")) {
-        return .{
-            .new_window = wire.arguments orelse return error.InvalidCall,
-        };
+        const arguments = wire.arguments orelse return error.InvalidCall;
+        const copied = try allocator.alloc([]const u8, arguments.len);
+        var duplicated: usize = 0;
+        errdefer {
+            for (copied[0..duplicated]) |argument| {
+                allocator.free(argument);
+            }
+            allocator.free(copied);
+        }
+        for (arguments, copied) |argument, *slot| {
+            slot.* = try allocator.dupe(u8, argument);
+            duplicated += 1;
+        }
+        return .{ .new_window = copied };
     }
     if (std.mem.eql(u8, wire.type, "theme")) {
+        const setting = try allocator.dupe(u8, wire.setting orelse return error.InvalidCall);
+        errdefer allocator.free(setting);
+        const theme = try allocator.dupe(u8, wire.theme orelse return error.InvalidCall);
+        errdefer allocator.free(theme);
+        const background = try allocator.dupe(u8, wire.background orelse return error.InvalidCall);
         return .{
             .theme = .{
-                .setting = wire.setting orelse return error.InvalidCall,
-                .theme = wire.theme orelse return error.InvalidCall,
-                .background = wire.background orelse return error.InvalidCall,
+                .setting = setting,
+                .theme = theme,
+                .background = background,
             },
         };
     }
@@ -231,9 +297,10 @@ pub fn parse(arena: std.mem.Allocator, text: []const u8) !Call {
 //
 // The number a call's result comes back under, or null for a call with no result.
 //
-pub fn callId(arena: std.mem.Allocator, text: []const u8) !?u64 {
-    const wire = try std.json.parseFromSliceLeaky(Wire, arena, text, .{});
-    return wire.callId;
+pub fn callId(allocator: std.mem.Allocator, text: []const u8) !?u64 {
+    const parsed = try std.json.parseFromSlice(Wire, allocator, text, .{});
+    defer parsed.deinit();
+    return parsed.value.callId;
 }
 
 //

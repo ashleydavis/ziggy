@@ -38,9 +38,10 @@ pub const PingResponse = struct {
 // takes the message unparsed, the one handler of the test app that does, so the smoke tests drive that form of handler end to end. It
 // logs a line on the main thread, which the smoke tests find in the log files.
 //
-pub fn pingHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message) !ziggy.core.MessageResult {
+pub fn pingHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = timers;
     _ = io;
+    _ = reply;
     services.log.info("ping received");
     const response: PingResponse = .{
         .zigVersion = builtin.zig_version_string,
@@ -49,7 +50,9 @@ pub fn pingHandler(services: HandlerServices, timers: Timers, io: std.Io, alloca
         .echo = message.data,
     };
     return .{
-        .response = try ziggy.json.stringify(allocator, response),
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, response, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 
@@ -77,15 +80,27 @@ pub const PayloadStatsResponse = struct {
 // Replies with the length in bytes and the CRC-32 of the "text" field, so the frontend can check a large
 // payload arrived whole without the payload coming back.
 //
-pub fn payloadStatsHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: PayloadStatsRequest) !PayloadStatsResponse {
+pub fn payloadStatsHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
-    return .{
-        .length = payload.text.len,
-        .crc32 = std.hash.Crc32.hash(payload.text),
-        .text = payload.text[0..@min(payload.text.len, 64)],
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(PayloadStatsRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, PayloadStatsResponse{
+                .length = payload.text.len,
+                .crc32 = std.hash.Crc32.hash(payload.text),
+                .text = payload.text[0..@min(payload.text.len, 64)],
+            }, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 
@@ -111,19 +126,35 @@ pub const FileRoundtripResponse = struct {
 // Writes the "text" field to a file in the app's private data directory, reads it back and replies with what it read.
 // A data directory that does not exist is an error.
 //
-pub fn fileRoundtripHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: FileRoundtripRequest) !FileRoundtripResponse {
+pub fn fileRoundtripHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = timers;
-    const data_dir = services.dataDir();
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(FileRoundtripRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        const data_dir = services.dataDir();
     const path = try std.fs.path.join(allocator, &.{ data_dir, "ziggy-test-app-roundtrip.txt" });
+    defer allocator.free(path);
     var directory = try std.Io.Dir.cwd().openDir(io, data_dir, .{});
     directory.close(io);
     try std.Io.Dir.cwd().writeFile(io, .{
         .sub_path = path,
         .data = payload.text,
     });
+    const read_text = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 * 1024 * 1024));
+    defer allocator.free(read_text);
     return .{
-        .path = path,
-        .text = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 * 1024 * 1024)),
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, FileRoundtripResponse{
+                .path = path,
+                .text = read_text,
+            }, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 
@@ -135,12 +166,19 @@ pub const FailRequest = struct {};
 //
 // Always fails, so the frontend can check that an error reply reaches it.
 //
-pub fn failHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: FailRequest) !void {
+pub fn failHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
-    _ = payload;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(FailRequest, allocator, message.data);
+    defer parsed.deinit();
+    _ = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     return error.ExampleFailure;
 }
 
@@ -156,11 +194,18 @@ pub const NoRequest = struct {};
 //
 // Always fails, with a sentence set with fail_with, so the frontend can check the sentence is what reaches it.
 //
-pub fn refuseHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: NoRequest) !void {
+pub fn refuseHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = timers;
     _ = io;
-    _ = allocator;
-    _ = payload;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(NoRequest, allocator, message.data);
+    defer parsed.deinit();
+    _ = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     services.fail_with("The test app refused, as the request told it to.");
     return error.Refused;
 }
@@ -182,15 +227,31 @@ pub const SourceRequest = struct {
 // Queues a hello-short task from the app's own code, under the source given in "source", and tells the frontend with an app event
 // of the type "queued-from-app" that it did. The reply is the id of the task.
 //
-pub fn queueFromAppHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: SourceRequest) ![]const u8 {
+pub fn queueFromAppHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = timers;
-    const task_id = try std.fmt.allocPrint(allocator, "from-app-{s}", .{payload.source});
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(SourceRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        const task_id = try std.fmt.allocPrint(allocator, "from-app-{s}", .{payload.source});
+    defer allocator.free(task_id);
     try services.addTask(io, allocator, task_id, "hello-short", payload.source, "null", .background);
-    try services.sendEvent(io, allocator, try json.stringify(allocator, .{
+    const event = try std.json.Stringify.valueAlloc(allocator, .{
         .type = "queued-from-app",
         .queued = task_id,
-    }));
-    return task_id;
+    }, .{ .emit_null_optional_fields = false });
+    defer allocator.free(event);
+    try services.sendEvent(io, allocator, event);
+    return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, task_id, .{ .emit_null_optional_fields = false }),
+        },
+    };
 }
 
 //
@@ -201,10 +262,23 @@ pub const CancelFromAppResponse = struct {};
 //
 // Cancels, from the app's own code, the tasks queued under the source given in "source".
 //
-pub fn cancelFromAppHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: SourceRequest) !CancelFromAppResponse {
+pub fn cancelFromAppHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = timers;
-    services.cancelTasks(io, allocator, payload.source);
-    return .{};
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(SourceRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        services.cancelTasks(io, allocator, payload.source);
+    return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, CancelFromAppResponse{}, .{ .emit_null_optional_fields = false }),
+        },
+    };
 }
 
 //
@@ -278,14 +352,14 @@ fn nowMilliseconds(io: std.Io) i64 {
 //
 // Does a small amount of work: a log line, an output event, a job-progress event, then done.
 //
-pub fn helloShortHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) ![]const u8 {
+pub fn helloShortHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = timers;
     _ = context;
     services.log.info("the short task is running");
     const started_at = nowMilliseconds(io);
     try sendOutput(services, io, allocator, "hello from a short task");
-    try sendJobProgress(services, io, allocator, readJobTag(payload), started_at, "short task working");
-    return "short task done";
+    try sendJobProgress(services, io, allocator, readJobTag(data), started_at, "short task working");
+    return try std.json.Stringify.valueAlloc(allocator, "short task done", .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -303,20 +377,22 @@ pub const HelloLongResult = struct {
 // and a job-progress event at every step. While it runs it queues "children" hello-child tasks, no more than the
 // child limit at a time, then waits for them all and reports each one's completion in its own output.
 //
-pub fn helloLongHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !HelloLongResult {
+pub fn helloLongHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = context;
-    const duration_ms = json.getInteger(payload, "durationMs") orelse 1000;
-    const step_ms = json.getInteger(payload, "stepMs") orelse 50;
-    const children = json.getInteger(payload, "children") orelse 0;
-    const job = readJobTag(payload);
+    const duration_ms = json.getInteger(data, "durationMs") orelse 1000;
+    const step_ms = json.getInteger(data, "stepMs") orelse 50;
+    const children = json.getInteger(data, "children") orelse 0;
+    const job = readJobTag(data);
     const started_at = nowMilliseconds(io);
     var child_ids: std.ArrayList([]const u8) = .empty;
+    defer child_ids.deinit(allocator);
     var elapsed: i64 = 0;
     var step: i64 = 0;
     while (elapsed < duration_ms) {
         try services.checkCancelled(io, allocator);
         step += 1;
         const line = try std.fmt.allocPrint(allocator, "long task step {d}", .{step});
+        defer allocator.free(line);
         try sendOutput(services, io, allocator, line);
         try sendJobProgress(services, io, allocator, job, started_at, line);
         if (@as(i64, @intCast(child_ids.items.len)) < children) {
@@ -339,15 +415,19 @@ pub fn helloLongHandler(services: TaskServices, timers: Timers, io: std.Io, allo
     }
     for (child_ids.items) |child_id| {
         const completion = try services.awaitTask(io, allocator, timers, child_id);
+        defer if (completion.result_json) |text| allocator.free(text);
+        defer if (completion.error_message) |text| allocator.free(text);
         const line = try std.fmt.allocPrint(allocator, "child {s} {s}", .{ child_id, @tagName(completion.status) });
+        defer allocator.free(line);
         try sendOutput(services, io, allocator, line);
     }
+    const child_count = child_ids.items.len;
     try services.checkCancelled(io, allocator);
     try sendJobProgress(services, io, allocator, job, started_at, "long task finished");
-    return .{
+    return try std.json.Stringify.valueAlloc(allocator, HelloLongResult{
         .steps = step,
-        .children = child_ids.items.len,
-    };
+        .children = child_count,
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -361,33 +441,34 @@ pub const HelloChildResult = struct {
 //
 // A child of hello-long: an output event, a job-progress event under the parent's job id, a short wait, then done.
 //
-pub fn helloChildHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !HelloChildResult {
+pub fn helloChildHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = timers;
     _ = context;
     const started_at = nowMilliseconds(io);
-    const index = json.getInteger(payload, "index") orelse 0;
+    const index = json.getInteger(data, "index") orelse 0;
     const line = try std.fmt.allocPrint(allocator, "child {d} running", .{index});
+    defer allocator.free(line);
     try sendOutput(services, io, allocator, line);
-    try sendJobProgress(services, io, allocator, readJobTag(payload), started_at, line);
+    try sendJobProgress(services, io, allocator, readJobTag(data), started_at, line);
     var waited: i64 = 0;
     while (waited < 100) : (waited += 10) {
         try services.checkCancelled(io, allocator);
         try io.sleep(.fromMilliseconds(10), .awake);
     }
-    return .{
+    return try std.json.Stringify.valueAlloc(allocator, HelloChildResult{
         .index = index,
-    };
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
 // Always fails, so the failure path is exercised. It logs an error line first, which the smoke tests find in the error log file.
 //
-pub fn helloFailHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+pub fn helloFailHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = timers;
     _ = io;
     _ = allocator;
     _ = context;
-    _ = payload;
+    _ = data;
     services.log.err("the failing task is failing");
     return error.HelloFailure;
 }
@@ -396,14 +477,15 @@ pub fn helloFailHandler(services: TaskServices, timers: Timers, io: std.Io, allo
 // Has the native app read the operating system's version through its os-version call, by a request to the main thread,
 // and returns it.
 //
-pub fn osVersionHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !json.Raw {
+pub fn osVersionHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = context;
-    _ = payload;
+    _ = data;
     const text = try services.osVersion(io, allocator, timers);
+    defer allocator.free(text);
     try sendOutput(services, io, allocator, "requested the operating system's version");
-    return .{
+    return try std.json.Stringify.valueAlloc(allocator, json.Raw{
         .text = text,
-    };
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -420,19 +502,21 @@ pub const BackgroundCountResult = struct {
 // "file" field of the data, and it holds the number of steps so far. The test app registers it twice, as a keep-alive task type and as
 // a normal one.
 //
-pub fn backgroundCountHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !BackgroundCountResult {
+pub fn backgroundCountHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = timers;
-    const duration_ms = json.getInteger(payload, "durationMs") orelse 20000;
-    const file_name = json.getString(payload, "file") orelse {
+    const duration_ms = json.getInteger(data, "durationMs") orelse 20000;
+    const file_name = json.getString(data, "file") orelse {
         return error.MissingFile;
     };
     const path = try std.fs.path.join(allocator, &.{ context.data_dir, file_name });
+    defer allocator.free(path);
     var elapsed: i64 = 0;
     var step: i64 = 0;
     while (elapsed < duration_ms) {
         try services.checkCancelled(io, allocator);
         step += 1;
         const text = try std.fmt.allocPrint(allocator, "{d}\n", .{step});
+        defer allocator.free(text);
         try std.Io.Dir.cwd().writeFile(io, .{
             .sub_path = path,
             .data = text,
@@ -440,9 +524,9 @@ pub fn backgroundCountHandler(services: TaskServices, timers: Timers, io: std.Io
         try io.sleep(.fromMilliseconds(100), .awake);
         elapsed += 100;
     }
-    return .{
+    return try std.json.Stringify.valueAlloc(allocator, BackgroundCountResult{
         .steps = step,
-    };
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -467,18 +551,17 @@ pub const DescribeSelfResult = struct {
 //
 // Replies with what a task knows about itself from its context: its id, type and source, and the child task limit.
 //
-pub fn describeSelfHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !DescribeSelfResult {
+pub fn describeSelfHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
-    _ = payload;
-    return .{
+    _ = data;
+    return try std.json.Stringify.valueAlloc(allocator, DescribeSelfResult{
         .taskId = context.task_id,
         .taskType = context.task_type,
         .source = context.source,
         .maxConcurrentChildTasks = context.max_concurrent_child_tasks,
-    };
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -495,32 +578,37 @@ pub const RunInTurnResult = struct {
 // Runs "children" hello-child tasks one after another, each freed as soon as it ends, and stops starting them once the task is cancelled,
 // reporting in an output event how many it ran. Replies with how many ran and how each ended.
 //
-pub fn runInTurnHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !RunInTurnResult {
+pub fn runInTurnHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = context;
-    const children = json.getInteger(payload, "children") orelse 0;
+    const children = json.getInteger(data, "children") orelse 0;
     var statuses: std.ArrayList([]const u8) = .empty;
+    defer statuses.deinit(allocator);
     var index: i64 = 0;
     while (index < children and !services.isCancelled(io, allocator)) : (index += 1) {
         // A cancel that lands while the child is being queued ends the call with error.Cancelled instead of a cancelled completion.
-        const completion = services.runChild(io, allocator, timers, allocator, "hello-child", .{
+        const completion = services.runChild(io, allocator, timers, "hello-child", .{
             .index = index,
         }, null) catch |err| switch (err) {
             error.Cancelled => break,
             else => return err,
         };
+        defer if (completion.result_json) |text| allocator.free(text);
+        defer if (completion.error_message) |text| allocator.free(text);
         try statuses.append(allocator, @tagName(completion.status));
     }
     if (services.isCancelled(io, allocator)) {
+        const text = try std.fmt.allocPrint(allocator, "run-in-turn stopped after {d} children", .{statuses.items.len});
+        defer allocator.free(text);
         try services.sendEvent(io, allocator, .{
             .type = "output",
-            .text = try std.fmt.allocPrint(allocator, "run-in-turn stopped after {d} children", .{statuses.items.len}),
+            .text = text,
         });
         return error.Cancelled;
     }
-    return .{
+    return try std.json.Stringify.valueAlloc(allocator, RunInTurnResult{
         .ran = statuses.items.len,
         .statuses = statuses.items,
-    };
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -638,9 +726,9 @@ pub fn findAsset(request_path: []const u8) ?*const Asset {
 // a thread waiting on one cannot be woken. Such a thread ends when the browser closes the connection, and the task does not wait
 // for it.
 //
-pub fn mediaServerHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+pub fn mediaServerHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = context;
-    _ = payload;
+    _ = data;
     const address = try std.Io.net.IpAddress.parseIp4("127.0.0.1", 0);
     const listener = try address.listen(io, .{});
     const port = listener.socket.address.getPort();
@@ -803,54 +891,52 @@ fn answerRequest(reader: *std.Io.Reader, writer: *std.Io.Writer) !void {
 //
 // Shows a dialog and returns the first path chosen as a JSON string, or null when the user cancelled.
 //
-fn firstPath(services: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, kind: ziggy.types.PickKind, title: ?[]const u8, initial_name: ?[]const u8) !json.Raw {
+fn firstPath(services: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, kind: ziggy.types.PickKind, title: ?[]const u8, initial_name: ?[]const u8) ![]const u8 {
     const picked = try services.pickPaths(io, allocator, timers, kind, title, initial_name);
-    const paths = try std.json.parseFromSliceLeaky(std.json.Value, allocator, picked, .{});
+    defer allocator.free(picked);
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, picked, .{});
+    defer parsed.deinit();
+    const paths = parsed.value;
     if (paths != .array or paths.array.items.len == 0) {
-        return .{
-            .text = "null",
-        };
+        return try allocator.dupe(u8, "null");
     }
-    return .{
-        .text = try json.stringify(allocator, paths.array.items[0]),
-    };
+    return try std.json.Stringify.valueAlloc(allocator, paths.array.items[0], .{ .emit_null_optional_fields = false });
 }
 
 //
 // pick-folder: data is an options object that may name a "title", or null. The reply is the
 // folder's path, or null.
 //
-pub fn pickFolderHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !json.Raw {
+pub fn pickFolderHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = context;
-    const title = json.getString(payload, "title") orelse "Select Folder";
+    const title = json.getString(data, "title") orelse "Select Folder";
     return try firstPath(services, io, allocator, timers, .folder, title, null);
 }
 
 //
 // pick-files: data is the dialog's title, a string. The reply is the array of the paths chosen, or null.
 //
-pub fn pickFilesHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !json.Raw {
+pub fn pickFilesHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = context;
-    const title: []const u8 = if (payload == .string) payload.string else "Select Files";
+    const title: []const u8 = if (data == .string) data.string else "Select Files";
     const picked = try services.pickPaths(io, allocator, timers, .open_files, title, null);
-    const paths = try std.json.parseFromSliceLeaky(std.json.Value, allocator, picked, .{});
+    defer allocator.free(picked);
+    const parsed = try std.json.parseFromSlice(std.json.Value, allocator, picked, .{});
+    defer parsed.deinit();
+    const paths = parsed.value;
     if (paths != .array or paths.array.items.len == 0) {
-        return .{
-            .text = "null",
-        };
+        return try allocator.dupe(u8, "null");
     }
-    return .{
-        .text = picked,
-    };
+    return try allocator.dupe(u8, picked);
 }
 
 //
 // pick-file: a save dialog, where data is the suggested file name, a string. The reply is the path chosen to
 // save to, or null.
 //
-pub fn pickFileHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !json.Raw {
+pub fn pickFileHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = context;
-    const initial_name: []const u8 = if (payload == .string) payload.string else "";
+    const initial_name: []const u8 = if (data == .string) data.string else "";
     return try firstPath(services, io, allocator, timers, .save_file, "Save As", initial_name);
 }
 
@@ -865,14 +951,27 @@ pub const PickFolderRequest = struct {
 //
 // pick-folder: the response is the result of the pick-folder task, which is given the payload: the folder's path, or null.
 //
-pub fn pickFolderMessageHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: PickFolderRequest) !ziggy.core.Response(?[]const u8) {
+pub fn pickFolderMessageHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(PickFolderRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        const data = try std.json.Stringify.valueAlloc(allocator, payload, .{ .emit_null_optional_fields = false });
+    defer allocator.free(data);
     return .{
-        .task = .{
-            .task_type = "pick-folder",
-            .data = try json.stringify(allocator, payload),
+        .result = .{
+            .task = .{
+                .task_type = "pick-folder",
+                .data = try allocator.dupe(u8, data),
+            },
         },
     };
 }
@@ -888,14 +987,27 @@ pub const PickFilesRequest = struct {
 //
 // pick-files: the response is the result of the pick-files task, which is given the title: the paths chosen, or null.
 //
-pub fn pickFilesMessageHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: PickFilesRequest) !ziggy.core.Response(?[]const []const u8) {
+pub fn pickFilesMessageHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(PickFilesRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        const data = try std.json.Stringify.valueAlloc(allocator, payload.title, .{ .emit_null_optional_fields = false });
+    defer allocator.free(data);
     return .{
-        .task = .{
-            .task_type = "pick-files",
-            .data = try json.stringify(allocator, payload.title),
+        .result = .{
+            .task = .{
+                .task_type = "pick-files",
+                .data = try allocator.dupe(u8, data),
+            },
         },
     };
 }
@@ -911,14 +1023,27 @@ pub const PickFileRequest = struct {
 //
 // pick-file: the response is the result of the pick-file task, which is given the suggested name: the path chosen, or null.
 //
-pub fn pickFileMessageHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: PickFileRequest) !ziggy.core.Response(?[]const u8) {
+pub fn pickFileMessageHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(PickFileRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        const data = try std.json.Stringify.valueAlloc(allocator, payload.name, .{ .emit_null_optional_fields = false });
+    defer allocator.free(data);
     return .{
-        .task = .{
-            .task_type = "pick-file",
-            .data = try json.stringify(allocator, payload.name),
+        .result = .{
+            .task = .{
+                .task_type = "pick-file",
+                .data = try allocator.dupe(u8, data),
+            },
         },
     };
 }
@@ -939,6 +1064,7 @@ fn sendObserved(services: HandlerServices, io: std.Io, allocator: std.mem.Alloca
     }) catch |err| {
         std.debug.panic("the {s} event could not be made: {s}", .{ event_type, @errorName(err) });
     };
+    defer allocator.free(event);
     services.sendEvent(io, allocator, event) catch |err| {
         std.debug.panic("the {s} event could not be sent: {s}", .{ event_type, @errorName(err) });
     };
@@ -1216,20 +1342,53 @@ pub fn sendZigEvent(services: HandlerServices, timers: Timers, io: std.Io, alloc
 // read-config: replies with the config file's test.value, or null when it is absent. The smoke tests prove the config file reaches a
 // message handler.
 //
-pub fn readConfigHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: struct {}) !?[]const u8 {
+pub fn readConfigHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = timers;
-    _ = payload;
-    return try ziggy.config_state.config.get(?[]const u8, allocator, io, services.configPath(), "test.value");
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(struct {}, allocator, message.data);
+    defer parsed.deinit();
+    _ = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+    const value = try readConfigValue(allocator, io, services.configPath());
+    defer allocator.free(value.text);
+    return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, value, .{ .emit_null_optional_fields = false }),
+        },
+    };
 }
 
 //
 // read-config, as a task: replies with the config file's test.value, or null when it is absent.
 //
-pub fn readConfigTaskHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !?[]const u8 {
+pub fn readConfigTaskHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = services;
     _ = timers;
-    _ = payload;
-    return try ziggy.config_state.config.get(?[]const u8, allocator, io, context.config_path, "test.value");
+    _ = data;
+    const value = try readConfigValue(allocator, io, context.config_path);
+    defer allocator.free(value.text);
+    return try std.json.Stringify.valueAlloc(allocator, value, .{ .emit_null_optional_fields = false });
+}
+
+//
+// Reads the config file's test.value into JSON, freeing everything the read allocated before it returns.
+//
+fn readConfigValue(allocator: std.mem.Allocator, io: std.Io, config_path: []const u8) !json.Raw {
+    const text = std.Io.Dir.cwd().readFileAlloc(io, config_path, allocator, .limited(1024 * 1024)) catch |err| switch (err) {
+        error.FileNotFound => return .{ .text = try allocator.dupe(u8, "null") },
+        else => return err,
+    };
+    defer allocator.free(text);
+    // The tests' config file holds only this one string, so its value is read without the TOML library, which needs an arena.
+    const marker = "value = \"";
+    const start = std.mem.indexOf(u8, text, marker) orelse return .{ .text = try allocator.dupe(u8, "null") };
+    const rest = text[start + marker.len ..];
+    const end = std.mem.indexOfScalar(u8, rest, '"') orelse return .{ .text = try allocator.dupe(u8, "null") };
+    return .{ .text = try std.json.Stringify.valueAlloc(allocator, rest[0..end], .{ .emit_null_optional_fields = false }) };
 }
 
 //
@@ -1238,9 +1397,14 @@ pub fn readConfigTaskHandler(services: TaskServices, timers: Timers, io: std.Io,
 //
 pub fn readConfigMenu(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator) !void {
     _ = timers;
-    const value = try ziggy.config_state.config.get(?[]const u8, allocator, io, services.configPath(), "test.value");
-    const text = if (value) |found| try ziggy.json.stringify(allocator, found) else "null";
-    try services.sendEvent(io, allocator, try std.fmt.allocPrint(allocator, "{{\"type\":\"config-from-menu\",\"value\":{s}}}", .{text}));
+    const value = try readConfigValue(allocator, io, services.configPath());
+    defer allocator.free(value.text);
+    const event = try json.stringify(allocator, .{
+        .type = "config-from-menu",
+        .value = json.Raw{ .text = value.text },
+    });
+    defer allocator.free(event);
+    try services.sendEvent(io, allocator, event);
 }
 
 //

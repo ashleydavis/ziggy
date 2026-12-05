@@ -30,7 +30,7 @@ pub const Variables = struct {
 // variable is read. On a mobile the file lives in the app's data directory.
 //
 pub fn path(
-    arena: std.mem.Allocator,
+    allocator: std.mem.Allocator,
     platform: Platform,
     names: AppNames,
     variables: Variables,
@@ -40,26 +40,30 @@ pub fn path(
     std.debug.assert(names.title.len > 0);
 
     if (platform_lib.nonEmpty(variables.config_dir_override)) |directory| {
-        return platform_lib.join(arena, platform_lib.separator(platform), &.{ directory, "config.toml" });
+        return platform_lib.join(allocator, platform_lib.separator(platform), &.{ directory, "config.toml" });
     }
     if (platform == .android or platform == .ios) {
         std.debug.assert(data_dir.len > 0);
-        return platform_lib.join(arena, "/", &.{ data_dir, "config.toml" });
+        return platform_lib.join(allocator, "/", &.{ data_dir, "config.toml" });
     }
-    return desktopPath(arena, platform, names, variables);
+    return desktopPath(allocator, platform, names, variables);
 }
 
 //
 // The config file's path on a desktop platform.
 //
 fn desktopPath(
-    arena: std.mem.Allocator,
+    allocator: std.mem.Allocator,
     platform: Platform,
     names: AppNames,
     variables: Variables,
 ) ![]const u8 {
     switch (platform) {
         .linux, .macos => {
+            var config_home_allocated: ?[]const u8 = null;
+            defer if (config_home_allocated) |owned| {
+                allocator.free(owned);
+            };
             const config_home = if (platform_lib.nonEmpty(variables.xdg_config_home)) |xdg_config_home|
                 xdg_config_home
             else blk: {
@@ -77,14 +81,16 @@ fn desktopPath(
                     }
                     return errors.throwError("Cannot find where the config file goes: neither XDG_CONFIG_HOME nor HOME is set.", .{});
                 };
-                break :blk try platform_lib.join(arena, "/", &.{ home, ".config" });
+                const joined = try platform_lib.join(allocator, "/", &.{ home, ".config" });
+                config_home_allocated = joined;
+                break :blk joined;
             };
-            return platform_lib.join(arena, "/", &.{ config_home, names.name, "config.toml" });
+            return platform_lib.join(allocator, "/", &.{ config_home, names.name, "config.toml" });
         },
         .windows => {
             const app_data = platform_lib.nonEmpty(variables.app_data) orelse
                 return errors.throwError("Cannot find where the config file goes: APPDATA is not set.", .{});
-            return platform_lib.join(arena, "\\", &.{ app_data, names.title, "config.toml" });
+            return platform_lib.join(allocator, "\\", &.{ app_data, names.title, "config.toml" });
         },
         .android, .ios => unreachable,
     }

@@ -49,7 +49,11 @@ pub fn toFixed2(allocator: std.mem.Allocator, value: f64) ![]const u8 {
     if (fraction >= 0.5) {
         hundredths += 1;
     }
-    return std.mem.concat(allocator, u8, &.{ sign, try numberToString(allocator, hundredths / 100), ".", try paddedNumberToString(allocator, hundredths % 100, 2) });
+    const integer_text = try numberToString(allocator, hundredths / 100);
+    defer allocator.free(integer_text);
+    const fraction_text = try paddedNumberToString(allocator, hundredths % 100, 2);
+    defer allocator.free(fraction_text);
+    return std.mem.concat(allocator, u8, &.{ sign, integer_text, ".", fraction_text });
 }
 
 //

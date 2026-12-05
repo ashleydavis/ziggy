@@ -18,6 +18,23 @@ pub const StateRead = struct {
     values: std.json.ObjectMap,
     // Why the file could not be read, or null when it read.
     problem: ?[]const u8,
+    // The parsed value tree `values` points into, and the arena that owns
+    // it. Null when the file is missing or did not parse. The caller must
+    // call `deinit` when it is done with `values`.
+    parsed: ?std.json.Parsed(std.json.Value) = null,
+
+    /// Frees the parsed value tree that `values` points into and the problem's text.
+    pub fn deinit(self: *StateRead, allocator: std.mem.Allocator) void {
+        if (self.parsed) |*parsed| {
+            parsed.deinit();
+            self.parsed = null;
+            self.values = .empty;
+        }
+        if (self.problem) |problem| {
+            allocator.free(problem);
+            self.problem = null;
+        }
+    }
 };
 
 //
@@ -29,44 +46,55 @@ pub const read_limit_bytes: u32 = 16 * 1024 * 1024;
 // Parses the state file's text. `error.OutOfMemory` is returned as it is; any other failure gives empty values and a problem saying what
 // was wrong.
 //
-pub fn parse(arena: std.mem.Allocator, text: []const u8) !StateRead {
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{
+pub fn parse(allocator: std.mem.Allocator, text: []const u8) !StateRead {
+    var parsed = std.json.parseFromSlice(std.json.Value, allocator, text, .{
         .duplicate_field_behavior = .use_last,
+        // Copy every string into the parsed tree, so the caller's text can
+        // be freed as soon as this returns.
+        .allocate = .alloc_always,
     }) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => return .{
             .values = .empty,
-            .problem = try std.fmt.allocPrint(arena, "it is not JSON ({s})", .{@errorName(err)}),
+            .problem = try std.fmt.allocPrint(allocator, "it is not JSON ({s})", .{@errorName(err)}),
         },
     };
-    if (parsed != .object) {
+    if (parsed.value != .object) {
+        parsed.deinit();
         return .{
             .values = .empty,
-            .problem = "it holds JSON that is not an object",
+            .problem = try allocator.dupe(u8, "it holds JSON that is not an object"),
         };
     }
     return .{
-        .values = parsed.object,
+        .values = parsed.value.object,
         .problem = null,
+        .parsed = parsed,
     };
 }
 
 //
 // Writes the state values as JSON, indented two spaces.
 //
-pub fn format(arena: std.mem.Allocator, values: std.json.ObjectMap) ![]const u8 {
-    return std.json.Stringify.valueAlloc(arena, std.json.Value{ .object = values }, .{ .whitespace = .indent_2 });
+pub fn format(allocator: std.mem.Allocator, values: std.json.ObjectMap) ![]const u8 {
+    return std.json.Stringify.valueAlloc(allocator, std.json.Value{ .object = values }, .{ .whitespace = .indent_2 });
+}
+
+/// Frees the segment list `key_path.split` allocated. The segments themselves
+/// are slices into the key path, which the caller owns.
+fn freeSegments(allocator: std.mem.Allocator, segments: []const []const u8) void {
+    allocator.free(segments);
 }
 
 //
 // Reads the state file. A missing file is empty values and no problem; a file over `read_limit_bytes` is empty values and a problem.
 //
-pub fn read(arena: std.mem.Allocator, io: std.Io, path: []const u8) !StateRead {
+pub fn read(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !StateRead {
     std.debug.assert(path.len > 0);
-    const text = atomic_file.readLimited(arena, io, path, read_limit_bytes) catch |err| switch (err) {
+    const text = atomic_file.readLimited(allocator, io, path, read_limit_bytes) catch |err| switch (err) {
         error.FileTooLarge => return .{
             .values = .empty,
-            .problem = "the file is larger than 16 MiB",
+            .problem = try allocator.dupe(u8, "the file is larger than 16 MiB"),
         },
         else => return err,
     };
@@ -74,15 +102,16 @@ pub fn read(arena: std.mem.Allocator, io: std.Io, path: []const u8) !StateRead {
         .values = .empty,
         .problem = null,
     };
-    return parse(arena, file_text);
+    // `parse` copies every string out of the text, so the file's bytes are
+    // freed once the tree is built.
+    defer allocator.free(file_text);
+    return parse(allocator, file_text);
 }
 
 //
 // The values a change works on, read under the update lock.
 //
 pub const ChangeValues = struct {
-    // The arena the change allocates in.
-    arena: std.mem.Allocator,
     // The file the change works on.
     file: typed.FileKind,
     // The values the change reads and writes.
@@ -99,20 +128,26 @@ pub const Values = struct {
     //
     // Reads a value of the type the caller names.
     //
-    pub fn get(self: Values, comptime T: type, key_path_text: []const u8) !T {
+    pub fn get(self: Values, allocator: std.mem.Allocator, comptime T: type, key_path_text: []const u8) !T {
         const change_values = asChangeValues(self);
-        const keys = try key_path.split(change_values.arena, key_path_text);
+        const keys = try key_path.split(allocator, key_path_text);
+        defer allocator.free(keys);
         const value = try key_path.lookup(change_values.values.*, change_values.file, keys);
-        return typed.decode(T, change_values.arena, change_values.file, key_path_text, value);
+        return typed.decode(T, allocator, change_values.file, key_path_text, value);
     }
 
     //
     // Writes a value at a key path. A null removes the key.
     //
-    pub fn set(self: Values, key_path_text: []const u8, value: anytype) !void {
+    pub fn set(self: Values, allocator: std.mem.Allocator, key_path_text: []const u8, value: anytype) !void {
         const change_values = asChangeValues(self);
-        const encoded = try typed.encode(change_values.arena, change_values.file, key_path_text, value);
-        try setRaw(self, key_path_text, encoded);
+        const encoded = try typed.encode(allocator, change_values.file, key_path_text, value);
+        errdefer {
+            if (encoded) |encoded_value| {
+                typed.freeValue(allocator, encoded_value);
+            }
+        }
+        try setOwnedValue(allocator, self, key_path_text, encoded);
     }
 };
 
@@ -124,20 +159,21 @@ fn asChangeValues(values: Values) *ChangeValues {
 }
 
 //
-// Puts a value, already converted to the files' JSON, at a key path.
+// Puts a value the change owns at a key path, so the tree frees it with the rest of its values.
 //
-fn setRaw(values: Values, key_path_text: []const u8, value: ?std.json.Value) !void {
+fn setOwnedValue(allocator: std.mem.Allocator, values: Values, key_path_text: []const u8, value: ?std.json.Value) !void {
     const change_values = asChangeValues(values);
-    const keys = try key_path.split(change_values.arena, key_path_text);
-    change_values.values.* = try key_path.put(change_values.arena, change_values.values.*, change_values.file, keys, value);
+    const keys = try key_path.split(allocator, key_path_text);
+    defer allocator.free(keys);
+    change_values.values.* = try key_path.putOwned(allocator, change_values.values.*, change_values.file, keys, value);
 }
 
 //
 // A random version 4 UUID, which names a copy of an unreadable file so that an earlier copy is never replaced.
 //
-fn randomUUID(arena: std.mem.Allocator, io: std.Io) ![]const u8 {
+fn randomUUID(allocator: std.mem.Allocator, io: std.Io) ![]const u8 {
     var generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
-    return generator.generate(arena, io);
+    return generator.generate(allocator, io);
 }
 
 //
@@ -154,20 +190,27 @@ fn StateChange(comptime ChangeT: type) type {
         // Reads the file's values, runs the change on them and returns the new text. An unreadable file's bytes are kept beside it as
         // `<file>.unreadable-<uuid>` before the change starts from empty values, so a write never drops what the file held.
         //
-        pub fn run(self: *const @This(), arena: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
+        pub fn run(self: *const @This(), allocator: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
             var read_result: StateRead = .{ .values = .empty, .problem = null };
+            defer read_result.deinit(allocator);
             if (current) |bytes| {
-                read_result = try parse(arena, bytes);
+                read_result = try parse(allocator, bytes);
                 if (read_result.problem != null) {
-                    const backup_path = try std.mem.concat(arena, u8, &.{ self.path, ".unreadable-", try randomUUID(arena, io) });
+                    const backup_uuid = try randomUUID(allocator, io);
+                    defer allocator.free(backup_uuid);
+
+                    const backup_path = try std.mem.concat(allocator, u8, &.{ self.path, ".unreadable-", backup_uuid });
+                    defer allocator.free(backup_path);
+
                     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = backup_path, .data = bytes });
                     read_result.values = .empty;
                 }
             }
-            var values = try key_path.copyObject(arena, read_result.values);
-            var change_values = ChangeValues{ .arena = arena, .file = .state, .values = &values };
-            try self.change.run(arena, Values{ .state = &change_values });
-            return format(arena, change_values.values.*);
+            var values = (try typed.cloneValue(allocator, .{ .object = read_result.values })).object;
+            var change_values = ChangeValues{ .file = .state, .values = &values };
+            defer typed.freeValue(allocator, .{ .object = change_values.values.* });
+            try self.change.run(allocator, Values{ .state = &change_values });
+            return format(allocator, change_values.values.*);
         }
     };
 }
@@ -175,25 +218,30 @@ fn StateChange(comptime ChangeT: type) type {
 //
 // Updates the state file: the read, every write the change makes and the rename all happen while the update lock is held.
 //
-pub fn updateValues(arena: std.mem.Allocator, io: std.Io, path: []const u8, change: anytype) !void {
+pub fn updateValues(allocator: std.mem.Allocator, io: std.Io, path: []const u8, change: anytype) !void {
     std.debug.assert(path.len > 0);
     const Change = StateChange(@TypeOf(change));
-    try atomic_file.update(arena, io, path, .{ .limit_bytes = read_limit_bytes, .retries = 3 }, Change{ .path = path, .change = change });
+    try atomic_file.update(allocator, io, path, .{ .limit_bytes = read_limit_bytes, .retries = 3 }, Change{ .path = path, .change = change });
 }
 
 //
 // Reads the value at a key path, or null when it is absent.
 //
-pub fn readValue(arena: std.mem.Allocator, io: std.Io, target: key_path.KeyTarget) !?std.json.Value {
-    const read_result = try read(arena, io, target.path);
-    const keys = try key_path.split(arena, target.key_path);
-    return key_path.lookup(read_result.values, .state, keys);
+pub fn readValue(allocator: std.mem.Allocator, io: std.Io, target: key_path.KeyTarget) !?std.json.Value {
+    var read_result = try read(allocator, io, target.path);
+    defer read_result.deinit(allocator);
+    const keys = try key_path.split(allocator, target.key_path);
+    defer freeSegments(allocator, keys);
+    const found = (try key_path.lookup(read_result.values, .state, keys)) orelse return null;
+    // The found value points into the parsed tree, which `deinit` frees, so
+    // the caller gets a copy of its own.
+    return try typed.cloneValue(allocator, found);
 }
 
 //
 // Writes one value at a key path. A null removes the key.
 //
-pub fn writeValue(arena: std.mem.Allocator, io: std.Io, target: key_path.KeyTarget, value: ?std.json.Value) !void {
+pub fn writeValue(allocator: std.mem.Allocator, io: std.Io, target: key_path.KeyTarget, value: ?std.json.Value) !void {
     const WriteChange = struct {
         // The key path to write.
         key_path: []const u8,
@@ -203,35 +251,46 @@ pub fn writeValue(arena: std.mem.Allocator, io: std.Io, target: key_path.KeyTarg
         //
         // Puts the one value.
         //
-        pub fn run(self: *const @This(), change_arena: std.mem.Allocator, values: Values) !void {
-            _ = change_arena;
-            try setRaw(values, self.key_path, self.value);
+        pub fn run(self: *const @This(), change_allocator: std.mem.Allocator, values: Values) !void {
+            const owned_value = if (self.value) |raw_value| try typed.cloneValue(change_allocator, raw_value) else null;
+            errdefer {
+                if (owned_value) |value_to_free| {
+                    typed.freeValue(change_allocator, value_to_free);
+                }
+            }
+            try setOwnedValue(change_allocator, values, self.key_path, owned_value);
         }
     };
-    try updateValues(arena, io, target.path, WriteChange{ .key_path = target.key_path, .value = value });
+    try updateValues(allocator, io, target.path, WriteChange{ .key_path = target.key_path, .value = value });
 }
 
 //
 // Reads a value of the type the caller names.
 //
-pub fn get(comptime T: type, arena: std.mem.Allocator, io: std.Io, state_path: []const u8, key_path_text: []const u8) !T {
+pub fn get(comptime T: type, allocator: std.mem.Allocator, io: std.Io, state_path: []const u8, key_path_text: []const u8) !T {
     std.debug.assert(state_path.len > 0);
-    const value = try readValue(arena, io, .{ .path = state_path, .key_path = key_path_text });
-    return typed.decode(T, arena, .state, key_path_text, value);
+    // The parsed tree is temporary. `typed.decode` copies every string into
+    // `allocator`, so the decoded value outlives it.
+    var read_result = try read(allocator, io, state_path);
+    defer read_result.deinit(allocator);
+    const keys = try key_path.split(allocator, key_path_text);
+    defer freeSegments(allocator, keys);
+    const value = try key_path.lookup(read_result.values, .state, keys);
+    return typed.decode(T, allocator, .state, key_path_text, value);
 }
 
 //
-// Runs a change on the file's values under the update lock. A change is a value with `run(self, arena, values: Values) !void`; when it
-// fails, nothing is written.
+// Runs a change on the file's values under the update lock. A change is a value with `run(self, allocator, values: Values) !void`; when
+// it fails, nothing is written.
 //
-pub fn update(arena: std.mem.Allocator, io: std.Io, state_path: []const u8, change: anytype) !void {
-    try updateValues(arena, io, state_path, change);
+pub fn update(allocator: std.mem.Allocator, io: std.Io, state_path: []const u8, change: anytype) !void {
+    try updateValues(allocator, io, state_path, change);
 }
 
 //
 // Writes one value at a key path. A null removes the key.
 //
-pub fn set(arena: std.mem.Allocator, io: std.Io, state_path: []const u8, key_path_text: []const u8, value: anytype) !void {
+pub fn set(allocator: std.mem.Allocator, io: std.Io, state_path: []const u8, key_path_text: []const u8, value: anytype) !void {
     const SetChange = struct {
         // The key path to write.
         key_path: []const u8,
@@ -241,12 +300,11 @@ pub fn set(arena: std.mem.Allocator, io: std.Io, state_path: []const u8, key_pat
         //
         // Writes the one value.
         //
-        pub fn run(self: *const @This(), change_arena: std.mem.Allocator, values: Values) !void {
-            _ = change_arena;
-            try values.set(self.key_path, self.value);
+        pub fn run(self: *const @This(), change_allocator: std.mem.Allocator, values: Values) !void {
+            try values.set(change_allocator, self.key_path, self.value);
         }
     };
-    try update(arena, io, state_path, SetChange{ .key_path = key_path_text, .value = value });
+    try update(allocator, io, state_path, SetChange{ .key_path = key_path_text, .value = value });
 }
 
 //
@@ -264,16 +322,19 @@ pub const StateStatus = union(enum) {
 //
 // Reports whether the state file is present, missing or unreadable.
 //
-pub fn status(arena: std.mem.Allocator, io: std.Io, state_path: []const u8) !StateStatus {
+pub fn status(allocator: std.mem.Allocator, io: std.Io, state_path: []const u8) !StateStatus {
     std.debug.assert(state_path.len > 0);
-    const text = atomic_file.readLimited(arena, io, state_path, read_limit_bytes) catch |err| switch (err) {
-        error.FileTooLarge => return .{ .unreadable = "the file is larger than 16 MiB" },
+    const text = atomic_file.readLimited(allocator, io, state_path, read_limit_bytes) catch |err| switch (err) {
+        error.FileTooLarge => return .{ .unreadable = try allocator.dupe(u8, "the file is larger than 16 MiB") },
         else => return err,
     };
     const file_text = text orelse return .missing;
-    const read_result = try parse(arena, file_text);
+    // `parse` copies every string out of the text, so it is freed here.
+    defer allocator.free(file_text);
+    var read_result = try parse(allocator, file_text);
+    defer read_result.deinit(allocator);
     if (read_result.problem) |problem| {
-        return .{ .unreadable = problem };
+        return .{ .unreadable = try allocator.dupe(u8, problem) };
     }
     return .present;
 }

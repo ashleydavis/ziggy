@@ -25,34 +25,39 @@ test "TimestampProvider.dateNow returns the current time as a Date" {
 }
 
 test "Date.toISOString matches JavaScript" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
 
     // Values from `new Date(ms).toISOString()` in JavaScript.
-    try std.testing.expectEqualStrings("1970-01-01T00:00:00.000Z", try (timestamp_provider.Date{ .epochMilliseconds = 0 }).toISOString(allocator));
-    try std.testing.expectEqualStrings("2022-01-01T00:00:00.000Z", try (timestamp_provider.Date{ .epochMilliseconds = 1640995200000 }).toISOString(allocator));
-    try std.testing.expectEqualStrings("2024-02-29T23:59:59.999Z", try (timestamp_provider.Date{ .epochMilliseconds = 1709251199999 }).toISOString(allocator));
-    try std.testing.expectEqualStrings("2001-09-09T01:46:40.123Z", try (timestamp_provider.Date{ .epochMilliseconds = 1000000000123 }).toISOString(allocator));
-    try std.testing.expectEqualStrings("1969-12-31T23:59:59.999Z", try (timestamp_provider.Date{ .epochMilliseconds = -1 }).toISOString(allocator));
+    try expectIso(allocator, "1970-01-01T00:00:00.000Z", 0);
+    try expectIso(allocator, "2022-01-01T00:00:00.000Z", 1640995200000);
+    try expectIso(allocator, "2024-02-29T23:59:59.999Z", 1709251199999);
+    try expectIso(allocator, "2001-09-09T01:46:40.123Z", 1000000000123);
+    try expectIso(allocator, "1969-12-31T23:59:59.999Z", -1);
 }
 
 test "Date.toISOString writes years outside 0 to 9999 in the expanded form and refuses an invalid time, as JavaScript does" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
 
     // Values from `new Date(ms).toISOString()` in Bun.
-    try std.testing.expectEqualStrings("+010000-01-01T00:00:00.000Z", try (timestamp_provider.Date{ .epochMilliseconds = 253402300800000 }).toISOString(allocator));
-    try std.testing.expectEqualStrings("-000001-01-01T00:00:00.000Z", try (timestamp_provider.Date{ .epochMilliseconds = -62198755200000 }).toISOString(allocator));
-    try std.testing.expectEqualStrings("-000001-12-31T23:59:59.999Z", try (timestamp_provider.Date{ .epochMilliseconds = -62167219200001 }).toISOString(allocator));
-    try std.testing.expectEqualStrings("+275760-09-13T00:00:00.000Z", try (timestamp_provider.Date{ .epochMilliseconds = 8_640_000_000_000_000 }).toISOString(allocator));
-    try std.testing.expectEqualStrings("-271821-04-20T00:00:00.000Z", try (timestamp_provider.Date{ .epochMilliseconds = -8_640_000_000_000_000 }).toISOString(allocator));
+    try expectIso(allocator, "+010000-01-01T00:00:00.000Z", 253402300800000);
+    try expectIso(allocator, "-000001-01-01T00:00:00.000Z", -62198755200000);
+    try expectIso(allocator, "-000001-12-31T23:59:59.999Z", -62167219200001);
+    try expectIso(allocator, "+275760-09-13T00:00:00.000Z", 8_640_000_000_000_000);
+    try expectIso(allocator, "-271821-04-20T00:00:00.000Z", -8_640_000_000_000_000);
 
     // Past 8.64e15 milliseconds a Date is invalid, and toISOString throws a RangeError.
     try std.testing.expectError(error.Thrown, (timestamp_provider.Date{ .epochMilliseconds = 8_640_000_000_000_001 }).toISOString(allocator));
     try std.testing.expectEqualStrings("RangeError", utils.errors.lastErrorName());
     try std.testing.expectEqualStrings("Invalid Date", utils.errors.lastErrorMessage());
+}
+
+//
+// Formats a time and checks it, freeing the formatted text.
+//
+fn expectIso(allocator: std.mem.Allocator, expected: []const u8, epoch_milliseconds: i64) !void {
+    const actual = try (timestamp_provider.Date{ .epochMilliseconds = epoch_milliseconds }).toISOString(allocator);
+    defer allocator.free(actual);
+    try std.testing.expectEqualStrings(expected, actual);
 }
 
 test "Date.toISOString allocates only the string it returns, for a year in range and out of range" {

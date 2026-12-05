@@ -105,7 +105,7 @@ fn normalizeString(allocator: std.mem.Allocator, path: []const u8, allowAboveRoo
             dots = -1;
         }
     }
-    return res.items;
+    return try res.toOwnedSlice(allocator);
 }
 
 //
@@ -117,19 +117,23 @@ pub const posix = struct {
     //
     pub fn normalize(allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
         if (path.len == 0) {
-            return ".";
+            return try allocator.dupe(u8, ".");
         }
 
         const isAbsolutePath = path[0] == '/';
         const trailingSeparator = path[path.len - 1] == '/';
 
         const normalized = try normalizeString(allocator, path, !isAbsolutePath, '/', isPosixPathSeparator);
+        defer if (normalized.len > 0) allocator.free(normalized);
 
         if (normalized.len == 0) {
             if (isAbsolutePath) {
-                return "/";
+                return try allocator.dupe(u8, "/");
             }
-            return if (trailingSeparator) "./" else ".";
+            if (trailingSeparator) {
+                return try allocator.dupe(u8, "./");
+            }
+            return try allocator.dupe(u8, ".");
         }
         return std.mem.concat(allocator, u8, &.{ if (isAbsolutePath) "/" else "", normalized, if (trailingSeparator) "/" else "" });
     }
@@ -151,10 +155,11 @@ pub const posix = struct {
                 }
             }
         }
-        if (joined) |text| {
+        if (joined) |*text| {
+            defer text.deinit(allocator);
             return posix.normalize(allocator, text.items);
         }
-        return ".";
+        return try allocator.dupe(u8, ".");
     }
 
     //
@@ -247,10 +252,14 @@ pub const win32 = struct {
     pub fn normalize(allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
         const len = path.len;
         if (len == 0) {
-            return ".";
+            return try allocator.dupe(u8, ".");
         }
         var rootEnd: usize = 0;
         var device: ?[]const u8 = null;
+        var device_allocated: ?[]const u8 = null;
+        defer if (device_allocated) |owned| {
+            allocator.free(owned);
+        };
         var isAbsolutePath = false;
         const code = path[0];
 
@@ -258,7 +267,10 @@ pub const win32 = struct {
         if (len == 1) {
             // `path` contains just a single char, exit early to avoid
             // unnecessary work
-            return if (isPosixPathSeparator(code)) "\\" else path;
+            if (isPosixPathSeparator(code)) {
+                return try allocator.dupe(u8, "\\");
+            }
+            return try allocator.dupe(u8, path);
         }
         if (isPathSeparator(code)) {
             // Possible UNC root
@@ -298,7 +310,8 @@ pub const win32 = struct {
                         }
                         if (j != last) {
                             // We matched a UNC root with leftovers
-                            device = try std.mem.concat(allocator, u8, &.{ "\\\\", firstPart, "\\", path[last..j] });
+                            device_allocated = try std.mem.concat(allocator, u8, &.{ "\\\\", firstPart, "\\", path[last..j] });
+                            device = device_allocated;
                             rootEnd = j;
                         }
                     }
@@ -320,12 +333,25 @@ pub const win32 = struct {
             }
         }
 
-        var tail: []const u8 = if (rootEnd < len) try normalizeString(allocator, path[rootEnd..], !isAbsolutePath, '\\', isPathSeparator) else "";
+        const normalized_tail: []const u8 = if (rootEnd < len)
+            try normalizeString(allocator, path[rootEnd..], !isAbsolutePath, '\\', isPathSeparator)
+        else
+            "";
+        defer if (rootEnd < len) {
+            allocator.free(normalized_tail);
+        };
+
+        var tail: []const u8 = normalized_tail;
         if (tail.len == 0 and !isAbsolutePath) {
             tail = ".";
         }
+        var tail_with_separator: ?[]const u8 = null;
+        defer if (tail_with_separator) |owned| {
+            allocator.free(owned);
+        };
         if (tail.len > 0 and isPathSeparator(path[len - 1])) {
-            tail = try std.mem.concat(allocator, u8, &.{ tail, "\\" });
+            tail_with_separator = try std.mem.concat(allocator, u8, &.{ tail, "\\" });
+            tail = tail_with_separator.?;
         }
         if (device) |deviceRoot| {
             return std.mem.concat(allocator, u8, &.{ deviceRoot, if (isAbsolutePath) "\\" else "", tail });
@@ -338,6 +364,7 @@ pub const win32 = struct {
     //
     pub fn join(allocator: std.mem.Allocator, paths: []const []const u8) ![]const u8 {
         var joined: std.ArrayList(u8) = .empty;
+        defer joined.deinit(allocator);
         var firstPart: ?[]const u8 = null;
         for (paths) |segment| {
             if (segment.len > 0) {
@@ -351,7 +378,7 @@ pub const win32 = struct {
             }
         }
 
-        const first = firstPart orelse return ".";
+        const first = firstPart orelse return try allocator.dupe(u8, ".");
 
         // Make sure that the joined path doesn't start with two slashes, because
         // normalize() will mistake it for a UNC path then.
@@ -387,7 +414,9 @@ pub const win32 = struct {
 
             // Replace the slashes if needed
             if (slashCount >= 2) {
-                text = try std.mem.concat(allocator, u8, &.{ "\\", text[slashCount..] });
+                const replaced = try std.mem.concat(allocator, u8, &.{ "\\", text[slashCount..] });
+                defer allocator.free(replaced);
+                return win32.normalize(allocator, replaced);
             }
         }
 
@@ -687,11 +716,28 @@ pub fn normalize(allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
 // It takes one path, and the io the current directory is read with.
 //
 pub fn resolve(allocator: std.mem.Allocator, io: std.Io, path: []const u8) ![]const u8 {
-    const absolute = if (isAbsolute(path)) path else try join(allocator, &.{ try std.process.currentPathAlloc(io, allocator), path });
+    var joined: ?[]const u8 = null;
+    defer {
+        if (joined) |joined_path| {
+            allocator.free(joined_path);
+        }
+    }
+
+    if (!isAbsolute(path)) {
+        const current_path = try std.process.currentPathAlloc(io, allocator);
+        defer allocator.free(current_path);
+        joined = try join(allocator, &.{ current_path, path });
+    }
+
+    const absolute = joined orelse path;
     const normalized = try normalize(allocator, absolute);
     var end = normalized.len;
     while (end > 1 and (normalized[end - 1] == '/' or (builtin.os.tag == .windows and normalized[end - 1] == '\\')) and !(builtin.os.tag == .windows and normalized[end - 2] == ':')) {
         end -= 1;
     }
-    return normalized[0..end];
+    if (end == normalized.len) {
+        return normalized;
+    }
+    defer allocator.free(normalized);
+    return try allocator.dupe(u8, normalized[0..end]);
 }

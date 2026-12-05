@@ -442,22 +442,21 @@ fn takeMessages(env: *c.JNIEnv, bridge: *Bridge) void {
             failOnPendingException(env, "Ziggy JNI: ZiggyNativeCalls.onCoreMessage threw");
             continue;
         }
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
         // The text is valid only until the next take, which Java may cause, so the call is read from a copy.
-        const text = arena.dupe(u8, taken.text) catch @panic("Ziggy JNI: out of memory taking a call");
-        const call = native_message.parse(arena, text) catch {
+        const text = allocator.dupe(u8, taken.text) catch @panic("Ziggy JNI: out of memory taking a call");
+        defer allocator.free(text);
+        const call = native_message.parse(allocator, text) catch {
             std.debug.panic("Ziggy JNI: the core sent a call the native app cannot read: {s}", .{text});
         };
-        doCall(env, bridge, arena, call, taken.reply);
+        defer native_message.freeCall(allocator, call);
+        doCall(env, bridge, allocator, call, taken.reply);
     }
 }
 
 //
 // Does one call of the core's, on the main thread. A dialog and a native call are given their results later, by ZiggyNative.nativeResult.
 //
-fn doCall(env: *c.JNIEnv, bridge: *Bridge, arena: std.mem.Allocator, call: native_message.Call, reply: u64) void {
+fn doCall(env: *c.JNIEnv, bridge: *Bridge, allocator: std.mem.Allocator, call: native_message.Call, reply: u64) void {
     switch (call) {
         .quit => {
             envTable(env).CallVoidMethodA.?(env, bridge.native_calls, bridge.quit_method, null);
@@ -473,9 +472,10 @@ fn doCall(env: *c.JNIEnv, bridge: *Bridge, arena: std.mem.Allocator, call: nativ
             failOnPendingException(env, "Ziggy JNI: ZiggyNativeCalls.keepAlive threw");
         },
         .theme => |theme_call| {
-            const text = native_message.encode(arena, .{
+            const text = native_message.encode(allocator, .{
                 .theme = theme_call,
             }, null) catch @panic("Ziggy JNI: out of memory encoding the theme call");
+            defer allocator.free(text);
             const array = newJavaBytes(env, text, "Ziggy JNI: could not copy the theme call into a byte array");
             defer envTable(env).DeleteLocalRef.?(env, array);
             var arguments = [1]c.jvalue{
@@ -487,14 +487,15 @@ fn doCall(env: *c.JNIEnv, bridge: *Bridge, arena: std.mem.Allocator, call: nativ
             failOnPendingException(env, "Ziggy JNI: ZiggyNativeCalls.theme threw");
         },
         .menu_action => |action| {
-            const message = std.json.Stringify.valueAlloc(arena, .{
+            const message = std.json.Stringify.valueAlloc(allocator, .{
                 .kind = "system",
                 .name = "menu-action",
                 .data = .{
                     .action = action,
                 },
             }, .{}) catch @panic("Ziggy JNI: out of memory building a menu-action message");
-            core.sendMessage(arena, bridge.main_queue, message);
+            defer allocator.free(message);
+            core.sendMessage(allocator, bridge.main_queue, message);
         },
         .os_version => {
             const string = envTable(env).CallObjectMethodA.?(env, bridge.native_calls, bridge.os_version_json_method, null);
@@ -504,17 +505,18 @@ fn doCall(env: *c.JNIEnv, bridge: *Bridge, arena: std.mem.Allocator, call: nativ
                 return;
             }
             defer envTable(env).DeleteLocalRef.?(env, string);
-            const version = dupeJavaString(env, arena, @ptrCast(string)) catch {
+            const version = dupeJavaString(env, allocator, @ptrCast(string)) catch {
                 failOnPendingException(env, "Ziggy JNI: could not read the operating system version");
                 giveResult(bridge, reply, false, "NativeCallFailed");
                 return;
             };
+            defer allocator.free(version.?);
             giveResult(bridge, reply, true, version.?);
         },
         .pick_paths => |pick| {
-            const title = newJavaString(env, arena, pick.title, "Ziggy JNI: could not make the picker title");
+            const title = newJavaString(env, allocator, pick.title, "Ziggy JNI: could not make the picker title");
             defer if (title != null) envTable(env).DeleteLocalRef.?(env, title);
-            const initial_name = newJavaString(env, arena, pick.initial_name, "Ziggy JNI: could not make the picker file name");
+            const initial_name = newJavaString(env, allocator, pick.initial_name, "Ziggy JNI: could not make the picker file name");
             defer if (initial_name != null) envTable(env).DeleteLocalRef.?(env, initial_name);
             var arguments = [4]c.jvalue{
                 .{

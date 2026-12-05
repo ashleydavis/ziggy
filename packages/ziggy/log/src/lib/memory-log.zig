@@ -210,9 +210,9 @@ pub const MemoryLog = struct {
         // A log function is given no allocator, so the chain is built with one made for the call.
         var thread_allocator: ThreadAllocator = .init;
         defer thread_allocator.deinit();
-        var arena_state = std.heap.ArenaAllocator.init(thread_allocator.allocator());
-        defer arena_state.deinit();
-        const chain = wrapped_error.formatErrorChain(arena_state.allocator(), err) catch @panic("out of memory recording an error");
+        const allocator = thread_allocator.allocator();
+        const chain = wrapped_error.formatErrorChain(allocator, err) catch @panic("out of memory recording an error");
+        defer allocator.free(chain);
         self.writeLine(.{
             .level = .exception,
             .message = message,

@@ -53,9 +53,7 @@ test "a task and a queue handler see the config and state paths" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    const allocator = std.testing.allocator;
     var registered = test_app.app;
     registered.name = "task-paths-test";
     registered.title = "Task paths test";
@@ -65,17 +63,25 @@ test "a task and a queue handler see the config and state paths" {
     var environ_map = try std.testing.environ.createMap(std.testing.allocator);
     defer environ_map.deinit();
     const data_dir = std.mem.sliceTo(&native_app.data_dir_path, 0);
-    const config_dir = try std.fs.path.join(arena, &.{ data_dir, "config" });
-    const state_dir = try std.fs.path.join(arena, &.{ data_dir, "state" });
-    try environ_map.put(try ziggy.config_state.platform.appVariableName(arena, "task-paths-test", "_CONFIG_DIR"), config_dir);
-    try environ_map.put(try ziggy.config_state.platform.appVariableName(arena, "task-paths-test", "_STATE_DIR"), state_dir);
+    const config_dir = try std.fs.path.join(allocator, &.{ data_dir, "config" });
+    defer allocator.free(config_dir);
+    const state_dir = try std.fs.path.join(allocator, &.{ data_dir, "state" });
+    defer allocator.free(state_dir);
+    const config_key = try ziggy.config_state.platform.appVariableName(allocator, "task-paths-test", "_CONFIG_DIR");
+    defer allocator.free(config_key);
+    const state_key = try ziggy.config_state.platform.appVariableName(allocator, "task-paths-test", "_STATE_DIR");
+    defer allocator.free(state_key);
+    try environ_map.put(config_key, config_dir);
+    try environ_map.put(state_key, state_dir);
     ziggy.utils.process_env.setEnvironMap(&environ_map);
 
     try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), registered);
     defer native_app.stop(std.testing.io, std.testing.allocator);
 
-    const config_path = try std.fs.path.join(arena, &.{ config_dir, "config.toml" });
-    const state_path = try std.fs.path.join(arena, &.{ state_dir, "state.json" });
+    const config_path = try std.fs.path.join(allocator, &.{ config_dir, "config.toml" });
+    defer allocator.free(config_path);
+    const state_path = try std.fs.path.join(allocator, &.{ state_dir, "state.json" });
+    defer allocator.free(state_path);
     // The paths are written as JSON strings, as the message holds them. Written raw, a Windows path's backslashes did not match
     // their escaped form in the message, and the test failed in CI's unit-tests-windows.
     const expected = try std.fmt.allocPrint(std.testing.allocator, "\"configPath\":{f},\"statePath\":{f}", .{ std.json.fmt(config_path, .{}), std.json.fmt(state_path, .{}) });
@@ -504,9 +510,21 @@ test "several keep-alive tasks send one keep-alive call, and the native app is t
 //
 // hold: holds the app running with or without a task, or lets it go, as the app's own code on the main thread does.
 //
-fn holdHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, keep_running: bool) !void {
+fn holdHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = timers;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(bool, allocator, message.data);
+    defer parsed.deinit();
+    const keep_running = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     services.holdKeepAlive(io, allocator, keep_running);
+    return .{
+        .result = .none,
+    };
 }
 
 //
@@ -585,20 +603,23 @@ test "a keep-alive parent keeps the app running until its children are done and 
     try std.testing.expectEqualSlices(bool, &[_]bool{ true, false }, calls);
 }
 
-fn nativeCallTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) !ziggy.json.Raw {
+fn nativeCallTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     const method = ziggy.json.getString(payload, "method").?;
     const reply = try services.nativeCall(io, allocator, timers, method, "{\"key\":\"value\"}");
+    defer allocator.free(reply.text);
     if (!reply.succeeded) {
-        return .{
-            .text = try ziggy.json.stringify(allocator, .{
-                .failedBecause = reply.text,
-            }),
-        };
+        const text = try ziggy.json.stringify(allocator, .{
+            .failedBecause = reply.text,
+        });
+        defer allocator.free(text);
+        return try std.json.Stringify.valueAlloc(allocator, ziggy.json.Raw{
+            .text = text,
+        }, .{ .emit_null_optional_fields = false });
     }
-    return .{
+    return try std.json.Stringify.valueAlloc(allocator, ziggy.json.Raw{
         .text = reply.text,
-    };
+    }, .{ .emit_null_optional_fields = false });
 }
 
 test "a task has the native app do something only the platform can do, and gets its result" {
@@ -606,7 +627,7 @@ test "a task has the native app do something only the platform can do, and gets 
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     const native_call_tasks = test_tasks.task_handlers ++ [_]ziggy.task_runner.TaskHandlerEntry{
-        .{ .name = "native-call", .handler = ziggy.task_runner.wrapTask("native-call", nativeCallTask) },
+        .{ .name = "native-call", .handler = nativeCallTask },
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
@@ -621,7 +642,7 @@ test "a task is told why the native app could not do the native call" {
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     const native_call_tasks = test_tasks.task_handlers ++ [_]ziggy.task_runner.TaskHandlerEntry{
-        .{ .name = "native-call", .handler = ziggy.task_runner.wrapTask("native-call", nativeCallTask) },
+        .{ .name = "native-call", .handler = nativeCallTask },
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
@@ -636,7 +657,7 @@ test "a task on a platform with no native call callback gets NativeCallMissing" 
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     const native_call_tasks = test_tasks.task_handlers ++ [_]ziggy.task_runner.TaskHandlerEntry{
-        .{ .name = "native-call", .handler = ziggy.task_runner.wrapTask("native-call", nativeCallTask) },
+        .{ .name = "native-call", .handler = nativeCallTask },
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
@@ -648,19 +669,23 @@ test "a task on a platform with no native call callback gets NativeCallMissing" 
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "NativeCallMissing");
 }
 
-fn nativeCallerTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) !ziggy.json.Raw {
+fn nativeCallerTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = context;
     _ = payload;
     var storage: ziggy.task_runner.TaskNativeCaller = undefined;
     const requester = services.nativeCaller(&storage) orelse {
-        return .{
-            .text = "\"no requester\"",
-        };
+        const text = try allocator.dupe(u8, "\"no requester\"");
+        defer allocator.free(text);
+        return try std.json.Stringify.valueAlloc(allocator, ziggy.json.Raw{
+            .text = text,
+        }, .{ .emit_null_optional_fields = false });
     };
-    return .{
-        .text = try requester.call(io, allocator, "shareFile", "{\"name\":\"a.jpg\"}"),
-    };
+    const response = try requester.call(io, allocator, "shareFile", "{\"name\":\"a.jpg\"}");
+    defer allocator.free(response);
+    return try std.json.Stringify.valueAlloc(allocator, ziggy.json.Raw{
+        .text = response,
+    }, .{ .emit_null_optional_fields = false });
 }
 
 test "a task's native caller reaches the native app through the native call callback" {
@@ -668,7 +693,7 @@ test "a task's native caller reaches the native app through the native call call
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     const native_call_tasks = test_tasks.task_handlers ++ [_]ziggy.task_runner.TaskHandlerEntry{
-        .{ .name = "native-caller", .handler = ziggy.task_runner.wrapTask("native-caller", nativeCallerTask) },
+        .{ .name = "native-caller", .handler = nativeCallerTask },
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
@@ -683,7 +708,7 @@ test "a task has no native caller when the native app gave no native call callba
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     const native_call_tasks = test_tasks.task_handlers ++ [_]ziggy.task_runner.TaskHandlerEntry{
-        .{ .name = "native-caller", .handler = ziggy.task_runner.wrapTask("native-caller", nativeCallerTask) },
+        .{ .name = "native-caller", .handler = nativeCallerTask },
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
@@ -807,13 +832,18 @@ const GreetResult = struct {
 //
 // greet: a task with a typed payload and result, whose result is a greeting built from the payload and the task's context.
 //
-fn greetTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: GreetPayload) !GreetResult {
+fn greetTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
     _ = services;
     _ = timers;
     _ = io;
-    return .{
-        .greeting = try std.fmt.allocPrint(allocator, "Hello {s} from {s} of {s}", .{ payload.name, context.task_id, context.source }),
-    };
+    var parsed_payload = try std.json.parseFromValue(GreetPayload, allocator, if (data == .null) std.json.Value{ .object = .empty } else data, .{ .ignore_unknown_fields = true });
+    defer parsed_payload.deinit();
+    const payload = parsed_payload.value;
+    const greeting = try std.fmt.allocPrint(allocator, "Hello {s} from {s} of {s}", .{ payload.name, context.task_id, context.source });
+    defer allocator.free(greeting);
+    return try std.json.Stringify.valueAlloc(allocator, GreetResult{
+        .greeting = greeting,
+    }, .{ .emit_null_optional_fields = false });
 }
 
 test "a task's data is parsed into its payload type and its result turned into JSON, and data that does not fit fails the task" {
@@ -821,7 +851,7 @@ test "a task's data is parsed into its payload type and its result turned into J
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     const greet_tasks = test_tasks.task_handlers ++ [_]ziggy.task_runner.TaskHandlerEntry{
-        .{ .name = "greet", .handler = ziggy.task_runner.wrapTask("greet", greetTask) },
+        .{ .name = "greet", .handler = greetTask },
     };
     var greet_app = test_app.app;
     greet_app.tasks = &greet_tasks;

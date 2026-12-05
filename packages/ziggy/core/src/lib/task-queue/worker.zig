@@ -43,10 +43,12 @@ pub fn getHandler(handlers: []const IHandlerEntry, @"type": []const u8) ?TaskHan
 pub fn executeTaskHandler(allocator: std.mem.Allocator, io: std.Io, timers: Timers, log: ILog, handlers: []const IHandlerEntry, taskType: []const u8, data: std.json.Value, context: ITaskContext) !std.json.Value {
     const handler = getHandler(handlers, taskType) orelse {
         var registeredTypes: std.ArrayList([]const u8) = .empty;
+        defer registeredTypes.deinit(allocator);
         for (handlers) |entry| {
             try registeredTypes.append(allocator, entry.type);
         }
         const joined = try std.mem.join(allocator, ", ", registeredTypes.items);
+        defer allocator.free(joined);
         return errors.throwError("No handler registered for task type: {s}. Available handlers: {s}", .{ taskType, joined });
     };
 

@@ -120,12 +120,11 @@ pub const TestCommands = struct {
     // Handles a message from the remote control connection, which always gets a reply. A test's drop is recorded in `dropped`.
     //
     pub fn handleMessage(self: *TestCommands, io: std.Io, allocator: std.mem.Allocator, timers: Timers, dropped: *dropped_files.DroppedFiles, message: QueueMessage) void {
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, message.text, .{}) catch {
+        const parsed_result = std.json.parseFromSlice(std.json.Value, allocator, message.text, .{}) catch {
             std.debug.panic("the remote control connection sent a message that is not JSON: {s}", .{message.text});
         };
+        defer parsed_result.deinit();
+        const parsed = parsed_result.value;
         const message_type = json.getString(parsed, "type") orelse "";
         if (std.mem.eql(u8, message_type, "test-ui-reloading")) {
             self.ui_ready = false;
@@ -151,7 +150,7 @@ pub const TestCommands = struct {
         }
         if (std.mem.eql(u8, message_type, "test-ui-command")) {
             const command = parsed.object.get("command") orelse .null;
-            const command_json = json.stringify(allocator, command) catch @panic("out of memory forwarding a test command");
+            const command_json = std.json.Stringify.valueAlloc(allocator, command, .{ .emit_null_optional_fields = false }) catch @panic("out of memory forwarding a test command");
             const timer = timers.setTimeout(io, .{
                 .context = self,
                 .function = uiWaitTimedOut,
@@ -166,11 +165,14 @@ pub const TestCommands = struct {
         }
         if (std.mem.eql(u8, message_type, "test-drop")) {
             const files = parsed.object.get("files") orelse .null;
-            const files_json = json.stringify(arena, files) catch @panic("out of memory recording a drop");
+            const files_json = std.json.Stringify.valueAlloc(allocator, files, .{ .emit_null_optional_fields = false }) catch @panic("out of memory recording a drop");
+            defer allocator.free(files_json);
             dropped.record(allocator, files_json) catch |err| {
-                reply(io, reply_to, json.stringify(arena, .{
+                const failure = std.json.Stringify.valueAlloc(allocator, .{
                     .@"error" = @errorName(err),
-                }) catch @panic("out of memory replying to the remote control connection"));
+                }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory replying to the remote control connection");
+                defer allocator.free(failure);
+                reply(io, reply_to, failure);
                 return;
             };
             reply(io, reply_to, "{\"ok\":true}");
@@ -178,7 +180,7 @@ pub const TestCommands = struct {
         }
         if (std.mem.eql(u8, message_type, "test-pick-answer")) {
             const paths = parsed.object.get("paths") orelse .null;
-            const picked = json.stringify(allocator, paths) catch @panic("out of memory keeping what a dialog returns");
+            const picked = std.json.Stringify.valueAlloc(allocator, paths, .{ .emit_null_optional_fields = false }) catch @panic("out of memory keeping what a dialog returns");
             if (self.pick_result) |old| {
                 allocator.free(old);
             }
@@ -320,9 +322,7 @@ pub const TestCommands = struct {
             .reply_to = command.reply_to,
             .timer = timer,
         };
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const event = json.stringify(arena_state.allocator(), .{
+        const event = json.stringify(allocator, .{
             .kind = "system",
             .name = "test-command",
             .data = .{
@@ -332,6 +332,7 @@ pub const TestCommands = struct {
                 },
             },
         }) catch @panic("out of memory forwarding a test command");
+        defer allocator.free(event);
         self.frontend.deliver(io, event);
     }
 

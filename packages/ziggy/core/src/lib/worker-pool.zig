@@ -66,8 +66,9 @@ pub const LogHandler = struct {
     // The handler's own pointer, passed back on every call.
     user_data: ?*anyopaque,
     // Writes the line, the JSON text of an IWorkerLogMessage, sent by the worker numbered worker_id in log lines while it ran the task
-    // with the id task_id, or null between tasks, so the line can say which worker and task it came from.
-    write: *const fn (user_data: ?*anyopaque, worker_id: u32, task_id: ?[]const u8, message_json: []const u8) void,
+    // with the id task_id, or null between tasks, so the line can say which worker and task it came from. The allocator is the main
+    // thread's, and is only valid during the call.
+    write: *const fn (user_data: ?*anyopaque, allocator: std.mem.Allocator, worker_id: u32, task_id: ?[]const u8, message_json: []const u8) void,
 };
 
 //
@@ -91,6 +92,9 @@ pub const WorkerPoolOptions = struct {
     tasks: []const TaskHandlerEntry,
     // The options every worker is started with. The pool fills in each worker's id.
     worker_options: worker_lib.IWorkerOptions,
+    // Called on each worker's thread just before that thread ends, with the worker's own allocator, or null for an app with no
+    // thread-local state to free.
+    on_worker_end: ?worker_lib.OnWorkerEnd = null,
     // Where the events for the frontend go, or null for none.
     sink: ?EventSink = null,
     // When true, the pool keeps a notice of every task that ends and every event a task sends, which the owner takes with
@@ -532,9 +536,7 @@ pub const WorkerPool = struct {
         state.currentTask = task;
         state.task_started_ms = std.Io.Clock.awake.now(io).toMilliseconds();
         task.started = true;
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const execute = json.stringify(arena_state.allocator(), .{
+        const execute = json.stringify(allocator, .{
             .type = "execute",
             .taskId = task.id,
             .taskType = task.task_type,
@@ -543,6 +545,7 @@ pub const WorkerPool = struct {
             },
             .source = task.source,
         }) catch @panic("out of memory sending a task to a worker");
+        defer allocator.free(execute);
         state.worker.postMessage(io, execute) catch @panic("out of memory sending a task to a worker");
         return true;
     }
@@ -574,8 +577,6 @@ pub const WorkerPool = struct {
         std.debug.assert(worker_id > 0);
         const sender_id = self.next_sender_id;
         self.next_sender_id += 1;
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
         var options = self.options.worker_options;
         options.workerId = worker_id;
         // A log with a file writes every line, whatever its console shows, so when the main thread's log has one the worker sends its verbose and tool
@@ -585,13 +586,19 @@ pub const WorkerPool = struct {
             options.tools = true;
         }
         // The worker gets a copy of this thread's environment as its own.
+        var environment_object: ?std.json.ObjectMap = null;
+        defer if (environment_object) |*object| object.deinit(allocator);
         if (utils.process_env.getEnvironMap()) |environment| {
-            options.environment = try worker_lib.environmentJson(arena_state.allocator(), environment);
+            const environment_value = try worker_lib.environmentJson(allocator, environment);
+            environment_object = environment_value.object;
+            options.environment = environment_value;
         }
-        const options_json = try json.stringify(arena_state.allocator(), options);
+        const options_json = try std.json.Stringify.valueAlloc(allocator, options, .{ .emit_null_optional_fields = false });
+        defer allocator.free(options_json);
         const worker = try Worker.start(allocator, io, sender_id, self.main_queue, .{
             .options_json = options_json,
             .tasks = self.options.tasks,
+            .on_end = self.options.on_worker_end,
         });
         const state = try allocator.create(IWorkerState);
         state.* = .{
@@ -739,12 +746,11 @@ pub const WorkerPool = struct {
     // Handles a message a worker sent (worker-ready, task-completed, task-message, log, queue-task and native-app-request).
     //
     fn handleWorkerMessage(self: *WorkerPool, io: std.Io, allocator: std.mem.Allocator, timers: timers_lib.Timers, log: logging.ILog, state: *IWorkerState, text: []const u8) void {
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch {
+        const parsed_result = std.json.parseFromSlice(std.json.Value, allocator, text, .{}) catch {
             std.debug.panic("a worker sent a message that is not JSON: {s}", .{text});
         };
+        defer parsed_result.deinit();
+        const parsed = parsed_result.value;
         const message_type = worker_messages.typeOf(parsed) orelse {
             std.debug.panic("a worker sent a message with no type: {s}", .{text});
         };
@@ -755,9 +761,14 @@ pub const WorkerPool = struct {
             return;
         }
         if (std.mem.eql(u8, message_type, "task-completed")) {
-            const completed = worker_messages.decodeValue(worker_messages.IWorkerTaskCompletedMessage, arena, parsed) catch |err| {
+            const completed_parsed = std.json.parseFromSlice(worker_messages.IWorkerTaskCompletedMessage, allocator, text, .{
+                .ignore_unknown_fields = true,
+                .allocate = .alloc_always,
+            }) catch |err| {
                 std.debug.panic("could not read a worker's task-completed message ({s}): {s}", .{ @errorName(err), text });
             };
+            defer completed_parsed.deinit();
+            const completed = completed_parsed.value;
             const task = state.currentTask orelse {
                 std.debug.panic("a worker that was running no task sent task-completed: {s}", .{text});
             };
@@ -765,7 +776,8 @@ pub const WorkerPool = struct {
             state.currentTask = null;
             state.task_started_ms = null;
             state.tasksProcessed += 1;
-            const completion = worker_lib.completionOf(arena, completed.result) catch @panic("out of memory reading a task's end");
+            const completion = worker_lib.completionOf(allocator, completed.result) catch @panic("out of memory reading a task's end");
+            defer if (completion.result_json) |result_json| allocator.free(result_json);
             self.finish(io, allocator, timers, log, task, completion);
             self.tryDispatchPending(io, allocator, log);
             return;
@@ -775,40 +787,50 @@ pub const WorkerPool = struct {
                 std.debug.panic("a worker that was running no task sent task-message: {s}", .{text});
             };
             const message = parsed.object.get("message") orelse .null;
-            const event_json = json.stringify(arena, message) catch @panic("out of memory reading a task's event");
+            const event_json = std.json.Stringify.valueAlloc(allocator, message, .{ .emit_null_optional_fields = false }) catch @panic("out of memory reading a task's event");
+            defer allocator.free(event_json);
             self.taskSentEvent(io, allocator, timers, log, task, event_json, message);
             return;
         }
         if (std.mem.eql(u8, message_type, "log")) {
             if (self.options.on_log) |handler| {
-                handler.write(handler.user_data, state.workerId, if (state.currentTask) |task| task.id else null, text);
+                handler.write(handler.user_data, allocator, state.workerId, if (state.currentTask) |task| task.id else null, text);
             }
             else {
-                writeLog(arena, log, std.fmt.allocPrint(arena, "Worker {d}", .{state.workerId}) catch @panic("out of memory writing a log line"), text);
+                const source = std.fmt.allocPrint(allocator, "Worker {d}", .{state.workerId}) catch @panic("out of memory writing a log line");
+                defer allocator.free(source);
+                writeLog(allocator, log, source, text);
             }
             return;
         }
         if (std.mem.eql(u8, message_type, "console")) {
-            writeConsole(arena, text);
+            writeConsole(allocator, text);
             return;
         }
         if (std.mem.eql(u8, message_type, "queue-task")) {
-            const queued = worker_messages.decodeValue(worker_messages.IWorkerQueueTaskMessage, arena, parsed) catch |err| {
+            const queued_parsed = std.json.parseFromSlice(worker_messages.IWorkerQueueTaskMessage, allocator, text, .{
+                .ignore_unknown_fields = true,
+                .allocate = .alloc_always,
+            }) catch |err| {
                 std.debug.panic("could not read a worker's queue-task message ({s}): {s}", .{ @errorName(err), text });
             };
+            defer queued_parsed.deinit();
+            const queued = queued_parsed.value;
             const parent_priority: TaskPriority = if (state.currentTask) |parent| parent.priority else .background;
             const requested: ?TaskPriority = if (queued.priority) |given| switch (given) {
                 .Interactive => .interactive,
                 .Background => .background,
             } else null;
-            const data_json = json.stringify(arena, queued.data) catch @panic("out of memory queueing a child task");
+            const data_json = std.json.Stringify.valueAlloc(allocator, queued.data, .{ .emit_null_optional_fields = false }) catch @panic("out of memory queueing a child task");
+            defer allocator.free(data_json);
             if (self.is_shutting_down) {
                 // Nothing starts once shutdown has begun, so the child ends at once as cancelled, and its parent stops waiting for it.
-                const reply = worker_lib.taskCompletedJson(arena, queued.taskId, queued.taskType, data_json, .{
+                const reply = worker_lib.taskCompletedJson(allocator, queued.taskId, queued.taskType, data_json, .{
                     .status = .cancelled,
                     .result_json = null,
                     .error_message = null,
                 }) catch @panic("out of memory cancelling a child task");
+                defer allocator.free(reply);
                 state.worker.postMessage(io, reply) catch @panic("out of memory cancelling a child task");
                 return;
             }
@@ -821,21 +843,29 @@ pub const WorkerPool = struct {
                 return;
             }
             const request_id = json.getInteger(parsed, "requestId") orelse 0;
-            const reply = json.stringify(arena, .{
+            const reply = std.json.Stringify.valueAlloc(allocator, .{
                 .type = "native-app-response",
                 .requestId = request_id,
                 .@"error" = "NativeCallMissing",
-            }) catch @panic("out of memory responding to a native app request");
+            }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory responding to a native app request");
+            defer allocator.free(reply);
             state.worker.postMessage(io, reply) catch @panic("out of memory responding to a native app request");
             return;
         }
         if (std.mem.eql(u8, message_type, "worker-error")) {
-            const failure = worker_messages.decodeValue(worker_messages.IWorkerErrorMessage, arena, parsed) catch |err| {
+            const failure_parsed = std.json.parseFromSlice(worker_messages.IWorkerErrorMessage, allocator, text, .{
+                .ignore_unknown_fields = true,
+                .allocate = .alloc_always,
+            }) catch |err| {
                 std.debug.panic("could not read a worker's worker-error message ({s}): {s}", .{ @errorName(err), text });
             };
+            defer failure_parsed.deinit();
+            const failure = failure_parsed.value;
             // TypeScript logs a worker that ends on its own ("exit") and treats it as crashed. This one ended as it started, so it
             // had no task: it is let go, and a worker is started for the tasks queued, as one would be in its place.
-            log.err(std.fmt.allocPrint(arena, "Worker {d} could not start: {s}", .{ state.workerId, failure.message }) catch @panic("out of memory logging a worker that could not start"));
+            const started_failure = std.fmt.allocPrint(allocator, "Worker {d} could not start: {s}", .{ state.workerId, failure.message }) catch @panic("out of memory logging a worker that could not start");
+            defer allocator.free(started_failure);
+            log.err(started_failure);
             for (self.workers.items, 0..) |candidate, index| {
                 if (candidate == state) {
                     _ = self.workers.orderedRemove(index);
@@ -963,9 +993,8 @@ pub const WorkerPool = struct {
                 if (state.sender_id != sender_id) {
                     continue;
                 }
-                var arena_state = std.heap.ArenaAllocator.init(allocator);
-                defer arena_state.deinit();
-                const reply = worker_lib.taskCompletedJson(arena_state.allocator(), task.id, task.task_type, task.data_json, completion) catch @panic("out of memory telling a worker a task ended");
+                const reply = worker_lib.taskCompletedJson(allocator, task.id, task.task_type, task.data_json, completion) catch @panic("out of memory telling a worker a task ended");
+                defer allocator.free(reply);
                 state.worker.postMessage(io, reply) catch @panic("out of memory telling a worker a task ended");
                 break;
             }
@@ -979,13 +1008,16 @@ pub const WorkerPool = struct {
         if (self.completion_callbacks.items.len == 0) {
             return;
         }
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const message = worker_lib.taskCompletedJson(arena, task.id, task.task_type, task.data_json, completion) catch @panic("out of memory reporting a task's end");
-        const decoded = worker_messages.decode(worker_messages.IWorkerTaskCompletedMessage, arena, message) catch |err| {
+        const message = worker_lib.taskCompletedJson(allocator, task.id, task.task_type, task.data_json, completion) catch @panic("out of memory reporting a task's end");
+        defer allocator.free(message);
+        const decoded_parsed = std.json.parseFromSlice(worker_messages.IWorkerTaskCompletedMessage, allocator, message, .{
+            .ignore_unknown_fields = true,
+            .allocate = .alloc_always,
+        }) catch |err| {
             std.debug.panic("could not read back a task's end ({s}): {s}", .{ @errorName(err), message });
         };
+        defer decoded_parsed.deinit();
+        const decoded = decoded_parsed.value;
         const completion_keys = callbackKeys(allocator, &self.completion_callbacks);
         defer allocator.free(completion_keys);
         for (completion_keys) |key| {
@@ -1031,12 +1063,11 @@ pub const WorkerPool = struct {
                 .error_message = null,
             });
         }
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const cancel = json.stringify(arena_state.allocator(), .{
+        const cancel = std.json.Stringify.valueAlloc(allocator, .{
             .type = "cancel-tasks",
             .source = source,
-        }) catch @panic("out of memory cancelling tasks");
+        }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory cancelling tasks");
+        defer allocator.free(cancel);
         for (self.workers.items) |state| {
             state.worker.postMessage(io, cancel) catch @panic("out of memory cancelling tasks");
         }
@@ -1082,16 +1113,15 @@ pub const WorkerPool = struct {
                 .error_message = null,
             });
         }
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
         for (self.workers.items) |state| {
             const task = state.currentTask orelse {
                 continue;
             };
-            const cancel = json.stringify(arena_state.allocator(), .{
+            const cancel = std.json.Stringify.valueAlloc(allocator, .{
                 .type = "cancel-tasks",
                 .source = task.source,
-            }) catch @panic("out of memory cancelling tasks");
+            }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory cancelling tasks");
+            defer allocator.free(cancel);
             state.worker.postMessage(io, cancel) catch @panic("out of memory cancelling tasks");
         }
         while (self.isBusy() or self.anyStarting()) {
@@ -1128,33 +1158,45 @@ pub const WorkerPool = struct {
     }
 
     //
-    // Stops the workers of a process that is ending, from a signal handler or an exit path that has no allocator to give: nothing more
-    // is sent to the frontend or started, each running task is sent a cancel so it can clean up after itself, every worker is sent
-    // "shutdown", and the call returns once the thread of every worker that was not abandoned has ended. The pool is left with no
-    // workers, so nothing more is sent to them. Nothing is freed, because the process ends next.
+    // Stops every worker: sends each running task a cancel, sends every worker "shutdown", waits for their threads and frees the
+    // workers, their states and the tasks they were running. Pending tasks are dropped and freed. The pool is left with no workers,
+    // so nothing more is sent to them. The allocator must be the one the pool was made with (create), which allocated everything
+    // here, and not the process-wide allocator a termination callback is given.
     //
-    pub fn stopWorkers(self: *WorkerPool, io: std.Io) void {
+    pub fn stopWorkers(self: *WorkerPool, io: std.Io, allocator: std.mem.Allocator) void {
         self.is_shutting_down = true;
-        // No allocator is given, so each message is built in a buffer on the stack, which a source longer than 4000 bytes overflows.
+        // Each message is built in a buffer on the stack, which a source longer than 4000 bytes overflows.
         for (self.workers.items) |state| {
             const task = state.currentTask orelse {
                 continue;
             };
             var buffer: [4096]u8 = undefined;
             var fixed = std.heap.FixedBufferAllocator.init(&buffer);
-            const cancel = json.stringify(fixed.allocator(), .{
+            const cancel = std.json.Stringify.valueAlloc(fixed.allocator(), .{
                 .type = "cancel-tasks",
                 .source = task.source,
-            }) catch std.debug.panic("the source of task {s} is too long to cancel it", .{task.id});
+            }, .{ .emit_null_optional_fields = false }) catch std.debug.panic("the source of task {s} is too long to cancel it", .{task.id});
             state.worker.postMessage(io, cancel) catch @panic("out of memory cancelling tasks");
         }
         for (self.workers.items) |state| {
             state.worker.postMessage(io, "{\"type\":\"shutdown\"}") catch @panic("out of memory stopping a worker");
         }
         for (self.workers.items) |state| {
-            state.worker.thread.join();
+            if (state.currentTask) |task| {
+                destroyTask(allocator, task);
+                state.currentTask = null;
+            }
+            state.worker.destroy(allocator);
+            allocator.destroy(state);
         }
-        self.workers.clearRetainingCapacity();
+        self.workers.deinit(allocator);
+        self.workers = .empty;
+        while (self.pending_tasks.items.len > 0) {
+            const task = self.pending_tasks.orderedRemove(0);
+            destroyTask(allocator, task);
+        }
+        self.pending_tasks.deinit(allocator);
+        self.pending_tasks = .empty;
     }
 
     //
@@ -1218,7 +1260,7 @@ pub const WorkerPool = struct {
         }
         const id = if (taskId) |given| try allocator.dupe(u8, given) else try self.uuid_generator.generate(allocator, io);
         errdefer allocator.free(id);
-        const data_json = try json.stringify(allocator, data);
+        const data_json = try std.json.Stringify.valueAlloc(allocator, data, .{ .emit_null_optional_fields = false });
         defer allocator.free(data_json);
         const resolved: TaskPriority = if (priority) |given| switch (given) {
             .Interactive => .interactive,
@@ -1383,14 +1425,17 @@ pub const OtherMessageHandler = struct {
 // `[source] ` in front of it, such as `[Worker 2] `. An exception becomes one error line with its error text under it, as the log of
 // the thread the line came from would write it, so the cause is not a second error. The arena is for building the line.
 //
-pub fn writeTaggedLine(arena: std.mem.Allocator, log: logging.ILog, source: []const u8, line: logging.ILogLine) void {
-    const tagged = std.fmt.allocPrint(arena, "[{s}] {s}", .{ source, line.message }) catch @panic("out of memory writing a log line");
+pub fn writeTaggedLine(allocator: std.mem.Allocator, log: logging.ILog, source: []const u8, line: logging.ILogLine) void {
+    const tagged = std.fmt.allocPrint(allocator, "[{s}] {s}", .{ source, line.message }) catch @panic("out of memory writing a log line");
+    defer allocator.free(tagged);
     switch (line.level) {
         .info => log.info(tagged),
         .verbose => log.verbose(tagged),
         .@"error" => log.err(tagged),
         .exception => if (line.error_text) |details| {
-            log.err(std.fmt.allocPrint(arena, "{s}\n{s}", .{ tagged, details }) catch @panic("out of memory writing a log line"));
+            const details_line = std.fmt.allocPrint(allocator, "{s}\n{s}", .{ tagged, details }) catch @panic("out of memory writing a log line");
+            defer allocator.free(details_line);
+            log.err(details_line);
         }
         else {
             log.err(tagged);
@@ -1409,10 +1454,15 @@ pub fn writeTaggedLine(arena: std.mem.Allocator, log: logging.ILog, source: []co
 // Writes a worker's log line to the log given, the main thread's, tagged with the source given, such as `Worker 2` (see
 // writeTaggedLine).
 //
-pub fn writeLog(arena: std.mem.Allocator, log: logging.ILog, source: []const u8, text: []const u8) void {
-    const message = worker_messages.decode(worker_messages.IWorkerLogMessage, arena, text) catch |err| {
+pub fn writeLog(allocator: std.mem.Allocator, log: logging.ILog, source: []const u8, text: []const u8) void {
+    const message_parsed = std.json.parseFromSlice(worker_messages.IWorkerLogMessage, allocator, text, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch |err| {
         std.debug.panic("could not read a worker's log message ({s}): {s}", .{ @errorName(err), text });
     };
+    defer message_parsed.deinit();
+    const message = message_parsed.value;
     var tool_output: ?logging.IToolOutput = null;
     if (message.toolData) |data| {
         tool_output = .{
@@ -1420,7 +1470,7 @@ pub fn writeLog(arena: std.mem.Allocator, log: logging.ILog, source: []const u8,
             .stderr = data.stderr,
         };
     }
-    writeTaggedLine(arena, log, source, .{
+    writeTaggedLine(allocator, log, source, .{
         .level = message.level,
         .message = message.message,
         .error_text = message.@"error",
@@ -1431,10 +1481,15 @@ pub fn writeLog(arena: std.mem.Allocator, log: logging.ILog, source: []const u8,
 //
 // Writes a line a worker wrote to its console to the main thread's console, on the same stream.
 //
-pub fn writeConsole(arena: std.mem.Allocator, text: []const u8) void {
-    const message = worker_messages.decode(worker_messages.IWorkerConsoleMessage, arena, text) catch |err| {
+pub fn writeConsole(allocator: std.mem.Allocator, text: []const u8) void {
+    const message_parsed = std.json.parseFromSlice(worker_messages.IWorkerConsoleMessage, allocator, text, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch |err| {
         std.debug.panic("could not read a worker's console message ({s}): {s}", .{ @errorName(err), text });
     };
+    defer message_parsed.deinit();
+    const message = message_parsed.value;
     if (std.mem.eql(u8, message.stream, "stderr")) {
         logging.console.@"error"(message.line);
     }

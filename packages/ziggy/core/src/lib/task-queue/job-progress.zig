@@ -12,14 +12,15 @@ const ITaskContext = types.ITaskContext;
 // Converts a job tag to the JSON object sent in a task's event (cancelSource is left out when the
 // tag has none, as JSON.stringify leaves out an undefined property).
 //
-fn jobTagToJson(allocator: std.mem.Allocator, job: IJobTag) !std.json.Value {
+fn jobTagObject(allocator: std.mem.Allocator, job: IJobTag) !std.json.ObjectMap {
     var object: std.json.ObjectMap = .empty;
+    errdefer object.deinit(allocator);
     try object.put(allocator, "id", .{ .string = job.id });
     try object.put(allocator, "name", .{ .string = job.name });
     if (job.cancelSource) |cancelSource| {
         try object.put(allocator, "cancelSource", .{ .string = cancelSource });
     }
-    return .{ .object = object };
+    return object;
 }
 
 //
@@ -38,12 +39,17 @@ pub fn sendJobProgress(allocator: std.mem.Allocator, io: std.Io, log: ILog, cont
         return;
     };
 
+    var job_object = try jobTagObject(allocator, jobTag);
+    errdefer job_object.deinit(allocator);
     var event: std.json.ObjectMap = .empty;
+    errdefer event.deinit(allocator);
     try event.put(allocator, "type", .{ .string = "job-progress" });
-    try event.put(allocator, "job", try jobTagToJson(allocator, jobTag));
+    try event.put(allocator, "job", .{ .object = job_object });
     try event.put(allocator, "startedAt", .{ .integer = startedAt });
     if (progressMessage) |text| {
         try event.put(allocator, "progressMessage", .{ .string = text });
     }
     context.sendEvent(io, allocator, log, .{ .object = event });
+    event.deinit(allocator);
+    job_object.deinit(allocator);
 }

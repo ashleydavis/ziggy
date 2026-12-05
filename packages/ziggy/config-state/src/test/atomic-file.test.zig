@@ -18,16 +18,16 @@ test "atomic file: update creates the directory and the file, then replaces it" 
     const path = try std.fs.path.join(std.testing.allocator, &.{ directory_path, "nested", "config.toml" });
     defer std.testing.allocator.free(path);
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    const allocator = std.testing.allocator;
 
-    try atomic_file.update(arena, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "first" });
-    const first = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena, .limited(1024));
+    try atomic_file.update(allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "first" });
+    const first = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(1024));
+    defer allocator.free(first);
     try std.testing.expectEqualStrings("first", first);
 
-    try atomic_file.update(arena, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "second" });
-    const second = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena, .limited(1024));
+    try atomic_file.update(allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "second" });
+    const second = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(1024));
+    defer allocator.free(second);
     try std.testing.expectEqualStrings("second", second);
 
     const nested_path = try std.fs.path.join(std.testing.allocator, &.{ directory_path, "nested" });
@@ -43,18 +43,18 @@ test "atomic file: a change that fails leaves the file and removes the lock" {
     const path = try std.fs.path.join(std.testing.allocator, &.{ directory_path, "config.toml" });
     defer std.testing.allocator.free(path);
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    const allocator = std.testing.allocator;
 
-    try atomic_file.update(arena, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "kept" });
-    try std.testing.expectError(error.Refused, atomic_file.update(arena, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, FailChange{}));
-    const kept = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena, .limited(1024));
+    try atomic_file.update(allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "kept" });
+    try std.testing.expectError(error.Refused, atomic_file.update(allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, FailChange{}));
+    const kept = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(1024));
+    defer allocator.free(kept);
     try std.testing.expectEqualStrings("kept", kept);
     try expectOnlyFile(directory_path, "config.toml");
 
-    try atomic_file.update(arena, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "after" });
-    const after = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena, .limited(1024));
+    try atomic_file.update(allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "after" });
+    const after = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(1024));
+    defer allocator.free(after);
     try std.testing.expectEqualStrings("after", after);
 }
 
@@ -75,10 +75,9 @@ test "atomic file: a lock older than 30 seconds is broken" {
         .modify_timestamp = .{ .new = std.Io.Timestamp.now(std.testing.io, .real).subDuration(.fromMilliseconds(31000)) },
     });
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    try atomic_file.update(arena_state.allocator(), std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "written" });
-    const written = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena_state.allocator(), .limited(1024));
+    try atomic_file.update(std.testing.allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "written" });
+    const written = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, std.testing.allocator, .limited(1024));
+    defer std.testing.allocator.free(written);
     try std.testing.expectEqualStrings("written", written);
     try expectOnlyFile(directory_path, "config.toml");
 }
@@ -91,20 +90,27 @@ test "atomic file: a writer that does not take the lock makes the change run aga
     const path = try std.fs.path.join(std.testing.allocator, &.{ directory_path, "config.toml" });
     defer std.testing.allocator.free(path);
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const seen: *std.ArrayList([]const u8) = try arena.create(std.ArrayList([]const u8));
+    const allocator = std.testing.allocator;
+    const seen: *std.ArrayList([]const u8) = try allocator.create(std.ArrayList([]const u8));
     seen.* = .empty;
+    defer {
+        for (seen.items) |item| {
+            allocator.free(item);
+        }
+        seen.deinit(allocator);
+        allocator.destroy(seen);
+    }
 
-    const calls: *usize = try arena.create(usize);
+    const calls: *usize = try allocator.create(usize);
     calls.* = 0;
+    defer allocator.destroy(calls);
     const change = InterferingChange{ .path = path, .calls = calls, .seen = seen };
-    try atomic_file.update(arena, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, change);
+    try atomic_file.update(allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, change);
     try std.testing.expectEqual(@as(usize, 2), seen.items.len);
     try std.testing.expectEqualStrings("", seen.items[0]);
     try std.testing.expectEqualStrings("other bytes", seen.items[1]);
-    const written = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena, .limited(1024));
+    const written = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(1024));
+    defer allocator.free(written);
     try std.testing.expectEqualStrings("final", written);
     try expectOnlyFile(directory_path, "config.toml");
 }
@@ -117,13 +123,12 @@ test "atomic file: a writer that always changes the file exhausts the retries" {
     const path = try std.fs.path.join(std.testing.allocator, &.{ directory_path, "config.toml" });
     defer std.testing.allocator.free(path);
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const calls: *usize = try arena.create(usize);
+    const allocator = std.testing.allocator;
+    const calls: *usize = try allocator.create(usize);
     calls.* = 0;
+    defer allocator.destroy(calls);
 
-    try std.testing.expectError(error.Thrown, atomic_file.update(arena, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, AlwaysInterferingChange{ .path = path, .calls = calls }));
+    try std.testing.expectError(error.Thrown, atomic_file.update(allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, AlwaysInterferingChange{ .path = path, .calls = calls }));
     try std.testing.expectEqual(@as(usize, 4), calls.*);
     try std.testing.expect(std.mem.indexOf(u8, utils.errors.lastErrorMessage(), "after 3 retries") != null);
     try expectOnlyFile(directory_path, "config.toml");
@@ -162,9 +167,8 @@ test "atomic file: two threads appending to one file keep every line" {
     try std.testing.expect(first_errors == null);
     try std.testing.expect(second_errors == null);
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const text = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena_state.allocator(), .limited(1024 * 1024));
+    const text = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, std.testing.allocator, .limited(1024 * 1024));
+    defer std.testing.allocator.free(text);
     var lines: usize = 0;
     var iterator = std.mem.splitScalar(u8, text, '\n');
     while (iterator.next()) |line| {
@@ -183,11 +187,9 @@ test "atomic file: readLimited reports a missing file and refuses one over the l
     const path = try std.fs.path.join(std.testing.allocator, &.{ directory_path, "config.toml" });
     defer std.testing.allocator.free(path);
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    try std.testing.expect(try atomic_file.readLimited(arena_state.allocator(), std.testing.io, path, 1024) == null);
+    try std.testing.expect(try atomic_file.readLimited(std.testing.allocator, std.testing.io, path, 1024) == null);
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "config.toml", .data = "12345" });
-    try std.testing.expectError(error.FileTooLarge, atomic_file.readLimited(arena_state.allocator(), std.testing.io, path, 4));
+    try std.testing.expectError(error.FileTooLarge, atomic_file.readLimited(std.testing.allocator, std.testing.io, path, 4));
 }
 
 test "atomic file: update refuses a file over the limit before the change runs" {
@@ -199,15 +201,15 @@ test "atomic file: update refuses a file over the limit before the change runs" 
     defer std.testing.allocator.free(path);
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "config.toml", .data = "12345" });
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const called: *bool = try arena.create(bool);
+    const allocator = std.testing.allocator;
+    const called: *bool = try allocator.create(bool);
     called.* = false;
+    defer allocator.destroy(called);
 
-    try std.testing.expectError(error.FileTooLarge, atomic_file.update(arena, std.testing.io, path, .{ .limit_bytes = 4, .retries = 3 }, CountingChange{ .called = called }));
+    try std.testing.expectError(error.FileTooLarge, atomic_file.update(allocator, std.testing.io, path, .{ .limit_bytes = 4, .retries = 3 }, CountingChange{ .called = called }));
     try std.testing.expect(!called.*);
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena, .limited(1024));
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(1024));
+    defer allocator.free(bytes);
     try std.testing.expectEqualStrings("12345", bytes);
     try expectOnlyFile(directory_path, "config.toml");
 }
@@ -223,9 +225,7 @@ test "atomic file: update refuses a directory that is a file" {
     defer std.testing.allocator.free(path);
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "blocked", .data = "a file, not a directory" });
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    try std.testing.expectError(error.Thrown, atomic_file.update(arena_state.allocator(), std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "never" }));
+    try std.testing.expectError(error.Thrown, atomic_file.update(std.testing.allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "never" }));
     try std.testing.expect(std.mem.indexOf(u8, utils.errors.lastErrorMessage(), "not a directory") != null);
 }
 
@@ -244,12 +244,11 @@ test "atomic file: tryTakeUpdateLock sees a fresh lock and takeUpdateLock gives 
     try std.testing.expect(!try atomic_file.tryTakeUpdateLock(std.testing.io, lock_path));
     try std.testing.expect(!try atomic_file.takeUpdateLock(std.testing.io, lock_path));
 
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    try std.testing.expectError(error.Thrown, atomic_file.update(arena, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "never" }));
+    const allocator = std.testing.allocator;
+    try std.testing.expectError(error.Thrown, atomic_file.update(allocator, std.testing.io, path, .{ .limit_bytes = 1024, .retries = 3 }, ReplaceChange{ .data = "never" }));
     try std.testing.expect(std.mem.indexOf(u8, utils.errors.lastErrorMessage(), "could not take the update lock after 50 attempts") != null);
-    const kept = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena, .limited(1024));
+    const kept = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, allocator, .limited(1024));
+    defer allocator.free(kept);
     try std.testing.expectEqualStrings("kept", kept);
     try std.Io.Dir.cwd().access(std.testing.io, lock_path, .{});
 }
@@ -286,9 +285,8 @@ fn renameRefusedOnPosix() !void {
     try std.Io.Dir.cwd().setFilePermissions(std.testing.io, directory_path, @enumFromInt(0o755), .{});
 
     try atomic_file.renameIntoPlace(std.testing.io, temp_path, path);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const text = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena_state.allocator(), .limited(1024));
+    const text = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, std.testing.allocator, .limited(1024));
+    defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("new", text);
 }
 
@@ -339,9 +337,8 @@ fn renameRefusedOnWindows() !void {
     windows.CloseHandle(handle);
 
     try atomic_file.renameIntoPlace(std.testing.io, temp_path, path);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const text = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, arena_state.allocator(), .limited(1024));
+    const text = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, path, std.testing.allocator, .limited(1024));
+    defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("new", text);
 }
 
@@ -349,17 +346,21 @@ fn renameRefusedOnWindows() !void {
 // Expects the directory at the path to hold exactly one entry, the named one.
 //
 fn expectOnlyFile(directory_path: []const u8, file_name: []const u8) !void {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    const allocator = std.testing.allocator;
     var directory = try std.Io.Dir.cwd().openDir(std.testing.io, directory_path, .{ .iterate = true });
     defer directory.close(std.testing.io);
-    var walker = try directory.walk(arena);
+    var walker = try directory.walk(allocator);
     defer walker.deinit();
     var names: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (names.items) |name| {
+            allocator.free(name);
+        }
+        names.deinit(allocator);
+    }
     while (try walker.next(std.testing.io)) |entry| {
         if (entry.kind == .file) {
-            try names.append(arena, try arena.dupe(u8, std.fs.path.basename(entry.path)));
+            try names.append(allocator, try allocator.dupe(u8, std.fs.path.basename(entry.path)));
         }
     }
     try std.testing.expectEqual(@as(usize, 1), names.items.len);
@@ -378,13 +379,11 @@ fn appendThread(path: []const u8, prefix: []const u8, failure: *?anyerror) void 
     defer threaded.deinit();
     const io = threaded.io();
 
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
     var number: usize = 0;
     while (number < 100) : (number += 1) {
-        const line = std.fmt.allocPrint(arena, "{s} {d}\n", .{ prefix, number }) catch @panic("out of memory building a line");
-        atomic_file.update(arena, io, path, .{ .limit_bytes = 1024 * 1024, .retries = 3 }, AppendChange{ .line = line }) catch |err| {
+        const line = std.fmt.allocPrint(allocator, "{s} {d}\n", .{ prefix, number }) catch @panic("out of memory building a line");
+        defer allocator.free(line);
+        atomic_file.update(allocator, io, path, .{ .limit_bytes = 1024 * 1024, .retries = 3 }, AppendChange{ .line = line }) catch |err| {
             failure.* = err;
             return;
         };
@@ -401,10 +400,10 @@ const ReplaceChange = struct {
     //
     // Writes the bytes.
     //
-    pub fn run(self: *const @This(), arena: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
+    pub fn run(self: *const @This(), allocator: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
         _ = io;
         _ = current;
-        return arena.dupe(u8, self.data);
+        return allocator.dupe(u8, self.data);
     }
 };
 
@@ -418,12 +417,12 @@ const AppendChange = struct {
     //
     // Appends the line to the bytes it is handed.
     //
-    pub fn run(self: *const @This(), arena: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
+    pub fn run(self: *const @This(), allocator: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
         _ = io;
         if (current) |bytes| {
-            return std.mem.concat(arena, u8, &.{ bytes, self.line });
+            return std.mem.concat(allocator, u8, &.{ bytes, self.line });
         }
-        return arena.dupe(u8, self.line);
+        return allocator.dupe(u8, self.line);
     }
 };
 
@@ -434,9 +433,9 @@ const FailChange = struct {
     //
     // Fails.
     //
-    pub fn run(self: *const @This(), arena: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
+    pub fn run(self: *const @This(), allocator: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
         _ = self;
-        _ = arena;
+        _ = allocator;
         _ = io;
         _ = current;
         return error.Refused;
@@ -457,13 +456,13 @@ const InterferingChange = struct {
     //
     // Records the bytes; on the first run writes different bytes to the file itself, and afterwards publishes its own result.
     //
-    pub fn run(self: *const @This(), arena: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
-        try self.seen.append(arena, try arena.dupe(u8, current orelse ""));
+    pub fn run(self: *const @This(), allocator: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
+        try self.seen.append(allocator, try allocator.dupe(u8, current orelse ""));
         self.calls.* += 1;
         if (self.calls.* == 1) {
             try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = self.path, .data = "other bytes" });
         }
-        return arena.dupe(u8, "final");
+        return allocator.dupe(u8, "final");
     }
 };
 
@@ -479,13 +478,13 @@ const AlwaysInterferingChange = struct {
     //
     // Writes bytes whose length grows, so the fingerprint always changes, and publishes its own result.
     //
-    pub fn run(self: *const @This(), arena: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
+    pub fn run(self: *const @This(), allocator: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
         _ = current;
         self.calls.* += 1;
         var buffer: [64]u8 = undefined;
         @memset(buffer[0..self.calls.*], 'x');
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = self.path, .data = buffer[0..self.calls.*] });
-        return arena.dupe(u8, "never published");
+        return allocator.dupe(u8, "never published");
     }
 };
 
@@ -499,9 +498,9 @@ const CountingChange = struct {
     //
     // Records that it ran.
     //
-    pub fn run(self: *const @This(), arena: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
+    pub fn run(self: *const @This(), allocator: std.mem.Allocator, io: std.Io, current: ?[]const u8) ![]const u8 {
         _ = io;
         self.called.* = true;
-        return arena.dupe(u8, current orelse "");
+        return allocator.dupe(u8, current orelse "");
     }
 };

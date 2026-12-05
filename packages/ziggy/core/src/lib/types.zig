@@ -101,15 +101,15 @@ pub const ZiggyConfig = extern struct {
 };
 
 //
-// The native app's command-line arguments from its configuration, as slices of its strings, in a list allocated with the arena. The
+// The native app's command-line arguments from its configuration, as slices of its strings, in a list allocated with the allocator. The
 // strings are the configuration's, valid only as long as it is.
 //
-pub fn configArguments(arena: std.mem.Allocator, config: ZiggyConfig) ![]const []const u8 {
+pub fn configArguments(allocator: std.mem.Allocator, config: ZiggyConfig) ![]const []const u8 {
     if (config.arg_count == 0) {
         return &.{};
     }
     const args = config.args orelse return error.ArgumentsMissing;
-    const arguments = try arena.alloc([]const u8, config.arg_count);
+    const arguments = try allocator.alloc([]const u8, config.arg_count);
     for (arguments, 0..) |*argument, index| {
         argument.* = std.mem.span(args[index]);
     }

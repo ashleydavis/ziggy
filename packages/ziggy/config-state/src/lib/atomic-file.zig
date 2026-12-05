@@ -254,10 +254,10 @@ fn ensureFileDir(io: std.Io, filePath: []const u8) !void {
 // Reads a file's text, or null when it does not exist, failing with `error.FileTooLarge` when it is over `limit_bytes`. The limit is what
 // stops a wrong file exhausting memory, and it is checked before the whole file is read.
 //
-pub noinline fn readLimited(arena: std.mem.Allocator, io: std.Io, path: []const u8, limit_bytes: u32) !?[]const u8 {
+pub noinline fn readLimited(allocator: std.mem.Allocator, io: std.Io, path: []const u8, limit_bytes: u32) !?[]const u8 {
     std.debug.assert(path.len > 0);
     std.debug.assert(limit_bytes > 0);
-    return std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(limit_bytes)) catch |err| switch (err) {
+    return std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(limit_bytes)) catch |err| switch (err) {
         error.FileNotFound => null,
         error.StreamTooLong => error.FileTooLarge,
         else => return err,
@@ -391,12 +391,21 @@ pub const UpdateOptions = struct {
 //
 // One pass of the body of `update`, run while the update lock is held. Returns true when the result was published.
 //
-fn updateAttempt(arena: std.mem.Allocator, io: std.Io, path: []const u8, limit_bytes: u32, change: anytype) !bool {
+fn updateAttempt(allocator: std.mem.Allocator, io: std.Io, path: []const u8, limit_bytes: u32, change: anytype) !bool {
     const fingerprintBefore = try fileFingerprint(io, path);
-    const currentBytes = try readLimited(arena, io, path, limit_bytes);
-    const updatedBytes = try change.run(arena, io, currentBytes);
+    const currentBytes = try readLimited(allocator, io, path, limit_bytes);
+    defer {
+        if (currentBytes) |bytes| {
+            allocator.free(bytes);
+        }
+    }
+    const updatedBytes = try change.run(allocator, io, currentBytes);
+    defer allocator.free(updatedBytes);
 
-    const tempPath = try std.mem.concat(arena, u8, &.{ path, ".tmp-", try randomUUID(arena, io) });
+    const uuid = try randomUUID(allocator, io);
+    defer allocator.free(uuid);
+    const tempPath = try std.mem.concat(allocator, u8, &.{ path, ".tmp-", uuid });
+    defer allocator.free(tempPath);
     try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = tempPath, .data = updatedBytes });
 
     // If the file is unchanged since we read it, publish our version atomically. Otherwise a writer that ignored the lock won; drop the
@@ -425,12 +434,13 @@ fn updateAttempt(arena: std.mem.Allocator, io: std.Io, path: []const u8, limit_b
 //
 // Zig has no closures, so the change is a value with a method `run(self, arena, io, current: ?[]const u8) ![]const u8`.
 //
-pub fn update(arena: std.mem.Allocator, io: std.Io, path: []const u8, options: UpdateOptions, change: anytype) !void {
+pub fn update(allocator: std.mem.Allocator, io: std.Io, path: []const u8, options: UpdateOptions, change: anytype) !void {
     std.debug.assert(path.len > 0);
     std.debug.assert(options.limit_bytes > 0);
     // The lock lives beside the file, so the directory has to exist before we can take it.
     try ensureFileDir(io, path);
-    const lockPath = try std.mem.concat(arena, u8, &.{ path, ".lock" });
+    const lockPath = try std.mem.concat(allocator, u8, &.{ path, ".lock" });
+    defer allocator.free(lockPath);
 
     var attempt: u32 = 0;
     while (attempt <= options.retries) : (attempt += 1) {
@@ -438,7 +448,7 @@ pub fn update(arena: std.mem.Allocator, io: std.Io, path: []const u8, options: U
             return errors.throwError("Failed to update {s}: could not take the update lock after {d} attempts.", .{ path, LOCK_WAIT_ATTEMPTS });
         }
 
-        const published = updateAttempt(arena, io, path, options.limit_bytes, change);
+        const published = updateAttempt(allocator, io, path, options.limit_bytes, change);
 
         // Released on the way out however we leave, so a failed change does not strand the lock and make every other writer wait out
         // the staleness timeout.

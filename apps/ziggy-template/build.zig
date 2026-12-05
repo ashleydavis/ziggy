@@ -19,7 +19,7 @@ pub fn build(b: *std.Build) !void {
     // a panic there prints where it happened.
     const strip = b.option(bool, "strip", "Leave the debug information out of the desktop executables (for a release)") orelse false;
     // ReleaseSafe by default: the tests keep the safety checks.
-    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Prioritize performance, safety, or binary size (default: ReleaseSafe)") orelse .ReleaseSafe;
+    const optimize = b.option(std.builtin.OptimizeMode, "optimize", "Prioritize performance, safety, or binary size (default: Debug)") orelse .Debug;
 
     const ziggy = ziggy_build.dependency(b, target, optimize);
     const core = try ziggy_build.addAppBackend(b, ziggy, .{

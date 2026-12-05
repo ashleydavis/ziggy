@@ -77,13 +77,16 @@ pub const NativeCallbacks = struct {
             .queue = &replies,
             .call_id = 0,
         });
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const reply = replies.take(io, arena, .none) orelse {
+        const reply = replies.take(io, allocator, .none) orelse {
             @panic("the queue of a native call's result closed");
         };
-        const response = try worker_messages.decode(worker_messages.INativeAppResponseMessage, arena, reply.text);
+        defer allocator.free(reply.text);
+        const response_parsed = try std.json.parseFromSlice(worker_messages.INativeAppResponseMessage, allocator, reply.text, .{
+            .ignore_unknown_fields = true,
+            .allocate = .alloc_always,
+        });
+        defer response_parsed.deinit();
+        const response = response_parsed.value;
         if (response.@"error") |reason| {
             return errors.throwError("{s} failed: {s}", .{ method, reason });
         }

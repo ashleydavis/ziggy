@@ -24,15 +24,15 @@ fn sleepOrCancel(services: TaskServices, io: std.Io, allocator: std.mem.Allocato
     try services.checkCancelled(io, allocator);
 }
 
-fn quickTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) ![]const u8 {
+fn quickTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = context;
     _ = payload;
     try services.sendEvent(io, allocator, .{ .text = "hello" });
-    return "done";
+    return try std.json.Stringify.valueAlloc(allocator, "done", .{ .emit_null_optional_fields = false });
 }
 
-fn spinTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn spinTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = context;
     _ = payload;
@@ -44,7 +44,7 @@ fn spinTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.m
     }
 }
 
-fn failTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn failTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = services;
     _ = timers;
     _ = io;
@@ -58,7 +58,7 @@ fn failTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.m
 // Sets its failure text with fail_with, with characters JSON escapes, then fails with error.TestFailure, so a test sees the text in
 // place of the error's name.
 //
-fn failWithTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn failWithTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = io;
     _ = allocator;
@@ -68,7 +68,7 @@ fn failWithTask(services: TaskServices, timers: Timers, io: std.Io, allocator: s
     return error.TestFailure;
 }
 
-fn sleepTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn sleepTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = context;
     const milliseconds = ziggy.json.getInteger(payload, "ms") orelse 0;
@@ -76,9 +76,10 @@ fn sleepTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.
     try services.sendEvent(io, allocator, .{ .start = name });
     try sleepOrCancel(services, io, allocator, milliseconds);
     try services.sendEvent(io, allocator, .{ .end = name });
+    return null;
 }
 
-fn parentTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn parentTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     const children = ziggy.json.getInteger(payload, "children") orelse 0;
     const child_ms = ziggy.json.getInteger(payload, "childMs") orelse 5;
@@ -90,60 +91,77 @@ fn parentTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std
         try ids.append(allocator, try services.queueChild(io, allocator, timers, "child", .{ .name = parent_name, .ms = child_ms }, null));
     }
     for (ids.items) |id| {
-        _ = try services.awaitTask(io, allocator, timers, id);
+        const completion = try services.awaitTask(io, allocator, timers, id);
+        if (completion.result_json) |text| {
+            allocator.free(text);
+        }
+        if (completion.error_message) |text| {
+            allocator.free(text);
+        }
     }
     try services.sendEvent(io, allocator, .{ .allChildrenDone = parent_name });
+    return null;
 }
 
-fn awaitOneTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !Raw {
+fn awaitOneTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     _ = payload;
     const first = try services.queueChild(io, allocator, timers, "child-result", .{}, null);
     const second = try services.queueChild(io, allocator, timers, "fail", .{}, null);
     const first_completion = try services.awaitTask(io, allocator, timers, first);
+    defer if (first_completion.result_json) |text| allocator.free(text);
+    defer if (first_completion.error_message) |text| allocator.free(text);
     const second_completion = try services.awaitTask(io, allocator, timers, second);
-    return .{
-        .text = try ziggy.json.stringify(allocator, .{
-            .first = @tagName(first_completion.status),
-            .firstResult = Raw{ .text = first_completion.result_json orelse "null" },
-            .second = @tagName(second_completion.status),
-            .secondError = second_completion.error_message orelse "",
-        }),
-    };
+    defer if (second_completion.result_json) |text| allocator.free(text);
+    defer if (second_completion.error_message) |text| allocator.free(text);
+    const text = try ziggy.json.stringify(allocator, .{
+        .first = @tagName(first_completion.status),
+        .firstResult = Raw{ .text = first_completion.result_json orelse "null" },
+        .second = @tagName(second_completion.status),
+        .secondError = second_completion.error_message orelse "",
+    });
+    defer allocator.free(text);
+    return try std.json.Stringify.valueAlloc(allocator, Raw{
+        .text = text,
+    }, .{ .emit_null_optional_fields = false });
 }
 
-fn runChildrenInTurnTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !Raw {
+fn runChildrenInTurnTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     _ = payload;
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const child_allocator = arena_state.allocator();
-    const first = try services.runChild(io, allocator, timers, child_allocator, "child-result", .{}, null);
-    const second = try services.runChild(io, allocator, timers, child_allocator, "fail", .{}, null);
-    const third = try services.runChild(io, allocator, timers, child_allocator, "child-result", .{}, null);
-    return .{
-        .text = try ziggy.json.stringify(allocator, .{
-            .first = @tagName(first.status),
-            .firstResult = Raw{ .text = first.result_json orelse "null" },
-            .second = @tagName(second.status),
-            .secondError = second.error_message orelse "",
-            .third = @tagName(third.status),
-            .thirdResult = Raw{ .text = third.result_json orelse "null" },
-        }),
-    };
+    const first = try services.runChild(io, allocator, timers, "child-result", .{}, null);
+    defer if (first.result_json) |text| allocator.free(text);
+    defer if (first.error_message) |text| allocator.free(text);
+    const second = try services.runChild(io, allocator, timers, "fail", .{}, null);
+    defer if (second.result_json) |text| allocator.free(text);
+    defer if (second.error_message) |text| allocator.free(text);
+    const third = try services.runChild(io, allocator, timers, "child-result", .{}, null);
+    defer if (third.result_json) |text| allocator.free(text);
+    defer if (third.error_message) |text| allocator.free(text);
+    const text = try ziggy.json.stringify(allocator, .{
+        .first = @tagName(first.status),
+        .firstResult = Raw{ .text = first.result_json orelse "null" },
+        .second = @tagName(second.status),
+        .secondError = second.error_message orelse "",
+        .third = @tagName(third.status),
+        .thirdResult = Raw{ .text = third.result_json orelse "null" },
+    });
+    defer allocator.free(text);
+    return try std.json.Stringify.valueAlloc(allocator, Raw{
+        .text = text,
+    }, .{ .emit_null_optional_fields = false });
 }
 
-fn childResultTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) ![]const u8 {
+fn childResultTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
     _ = context;
     _ = payload;
-    return "child result";
+    return try std.json.Stringify.valueAlloc(allocator, "child result", .{ .emit_null_optional_fields = false });
 }
 
-fn childTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn childTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = context;
     const milliseconds = ziggy.json.getInteger(payload, "ms") orelse 0;
@@ -151,19 +169,33 @@ fn childTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.
     try services.sendEvent(io, allocator, .{ .childStart = name });
     try sleepOrCancel(services, io, allocator, milliseconds);
     try services.sendEvent(io, allocator, .{ .childEnd = name });
+    return null;
 }
 
-fn blockedParentTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn blockedParentTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     _ = payload;
     const first = try services.queueChild(io, allocator, timers, "child", .{ .name = "blocked", .ms = 100000 }, null);
     const second = try services.queueChild(io, allocator, timers, "child", .{ .name = "blocked", .ms = 100000 }, null);
-    _ = try services.awaitTask(io, allocator, timers, first);
-    _ = try services.awaitTask(io, allocator, timers, second);
+    const first_completion = try services.awaitTask(io, allocator, timers, first);
+    if (first_completion.result_json) |text| {
+        allocator.free(text);
+    }
+    if (first_completion.error_message) |text| {
+        allocator.free(text);
+    }
+    const second_completion = try services.awaitTask(io, allocator, timers, second);
+    if (second_completion.result_json) |text| {
+        allocator.free(text);
+    }
+    if (second_completion.error_message) |text| {
+        allocator.free(text);
+    }
     try services.checkCancelled(io, allocator);
+    return null;
 }
 
-fn flooderTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn flooderTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = context;
     const count = ziggy.json.getInteger(payload, "count") orelse 0;
@@ -171,22 +203,27 @@ fn flooderTask(services: TaskServices, timers: Timers, io: std.Io, allocator: st
     while (index < count) : (index += 1) {
         try services.sendEvent(io, allocator, .{ .seq = index });
     }
+    return null;
 }
 
-fn pickOpenTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !Raw {
+fn pickOpenTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     const title: ?[]const u8 = if (payload == .string) payload.string else null;
-    return .{
-        .text = try services.pickPaths(io, allocator, timers, .open_files, title, null),
-    };
+    const picked = try services.pickPaths(io, allocator, timers, .open_files, title, null);
+    defer allocator.free(picked);
+    return try std.json.Stringify.valueAlloc(allocator, Raw{
+        .text = picked,
+    }, .{ .emit_null_optional_fields = false });
 }
 
-fn pickSaveTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !Raw {
+fn pickSaveTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     const initial_name: ?[]const u8 = if (payload == .string) payload.string else null;
-    return .{
-        .text = try services.pickPaths(io, allocator, timers, .save_file, null, initial_name),
-    };
+    const picked = try services.pickPaths(io, allocator, timers, .save_file, null, initial_name);
+    defer allocator.free(picked);
+    return try std.json.Stringify.valueAlloc(allocator, Raw{
+        .text = picked,
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -199,49 +236,49 @@ const TaskPaths = struct {
     statePath: []const u8,
 };
 
-fn pathsTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !TaskPaths {
+fn pathsTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
     _ = payload;
-    return .{ .configPath = context.config_path, .statePath = context.state_path };
+    return try std.json.Stringify.valueAlloc(allocator, TaskPaths{ .configPath = context.config_path, .statePath = context.state_path }, .{ .emit_null_optional_fields = false });
 }
 
 //
-// The app's config and state paths, read from the context of a task written against the task queue package.
+// The app's config and state paths, read from the context of a task.
 //
-fn pathsQueueTask(allocator: std.mem.Allocator, io: std.Io, timers: Timers, log: ziggy.log.ILog, payload: std.json.Value, context: ziggy.task_queue.types.ITaskContext) anyerror!std.json.Value {
+fn pathsQueueTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
+    _ = services;
     _ = io;
     _ = timers;
-    _ = log;
     _ = payload;
     var object: std.json.ObjectMap = .empty;
-    try object.put(allocator, "configPath", .{ .string = try allocator.dupe(u8, context.configPath) });
-    try object.put(allocator, "statePath", .{ .string = try allocator.dupe(u8, context.statePath) });
-    return .{ .object = object };
+    defer object.deinit(allocator);
+    try object.put(allocator, "configPath", .{ .string = context.config_path });
+    try object.put(allocator, "statePath", .{ .string = context.state_path });
+    return try std.json.Stringify.valueAlloc(allocator, std.json.Value{ .object = object }, .{ .emit_null_optional_fields = false });
 }
 
 //
 // The task handlers the tests register.
 //
 pub const task_handlers = [_]task_runner.TaskHandlerEntry{
-    .{ .name = "quick", .handler = task_runner.wrapTask("quick", quickTask) },
-    .{ .name = "paths", .handler = task_runner.wrapTask("paths", pathsTask) },
-    .{ .name = "paths-queue", .handler = task_runner.fromQueueHandler(pathsQueueTask) },
-    .{ .name = "spin", .handler = task_runner.wrapTask("spin", spinTask) },
-    .{ .name = "fail", .handler = task_runner.wrapTask("fail", failTask) },
-    .{ .name = "fail-with", .handler = task_runner.wrapTask("fail-with", failWithTask) },
-    .{ .name = "sleep", .handler = task_runner.wrapTask("sleep", sleepTask) },
-    .{ .name = "parent", .handler = task_runner.wrapTask("parent", parentTask) },
-    .{ .name = "child", .handler = task_runner.wrapTask("child", childTask) },
-    .{ .name = "child-result", .handler = task_runner.wrapTask("child-result", childResultTask) },
-    .{ .name = "await-one", .handler = task_runner.wrapTask("await-one", awaitOneTask) },
-    .{ .name = "run-children-in-turn", .handler = task_runner.wrapTask("run-children-in-turn", runChildrenInTurnTask) },
-    .{ .name = "blocked-parent", .handler = task_runner.wrapTask("blocked-parent", blockedParentTask) },
-    .{ .name = "flooder", .handler = task_runner.wrapTask("flooder", flooderTask) },
-    .{ .name = "pick-open", .handler = task_runner.wrapTask("pick-open", pickOpenTask) },
-    .{ .name = "pick-save", .handler = task_runner.wrapTask("pick-save", pickSaveTask) },
-    .{ .name = "keep-sleep", .handler = task_runner.wrapTask("keep-sleep", sleepTask), .kind = .keep_alive },
-    .{ .name = "keep-parent", .handler = task_runner.wrapTask("keep-parent", parentTask), .kind = .keep_alive },
+    .{ .name = "quick", .handler = quickTask },
+    .{ .name = "paths", .handler = pathsTask },
+    .{ .name = "paths-queue", .handler = pathsQueueTask },
+    .{ .name = "spin", .handler = spinTask },
+    .{ .name = "fail", .handler = failTask },
+    .{ .name = "fail-with", .handler = failWithTask },
+    .{ .name = "sleep", .handler = sleepTask },
+    .{ .name = "parent", .handler = parentTask },
+    .{ .name = "child", .handler = childTask },
+    .{ .name = "child-result", .handler = childResultTask },
+    .{ .name = "await-one", .handler = awaitOneTask },
+    .{ .name = "run-children-in-turn", .handler = runChildrenInTurnTask },
+    .{ .name = "blocked-parent", .handler = blockedParentTask },
+    .{ .name = "flooder", .handler = flooderTask },
+    .{ .name = "pick-open", .handler = pickOpenTask },
+    .{ .name = "pick-save", .handler = pickSaveTask },
+    .{ .name = "keep-sleep", .handler = sleepTask, .kind = .keep_alive },
+    .{ .name = "keep-parent", .handler = parentTask, .kind = .keep_alive },
 };

@@ -94,6 +94,12 @@ pub fn environmentJson(allocator: std.mem.Allocator, map: *const std.process.Env
 }
 
 //
+// Called on a worker's thread as that thread ends, with the worker's own allocator, before the allocator is released and reports what
+// the thread never freed. An app that keeps thread-local state frees it here.
+//
+pub const OnWorkerEnd = *const fn (allocator: std.mem.Allocator) void;
+
+//
 // What the main thread gives a worker when it starts it: the options as JSON text, which reach the worker as a message, and the app's task types
 // and functions, which are constants of the app's code and never change.
 //
@@ -102,6 +108,8 @@ pub const WorkerSetup = struct {
     options_json: []const u8,
     // The app's task types.
     tasks: []const TaskHandlerEntry,
+    // Called on the worker's thread just before its allocator is released, or null when the app has no thread-local state to free.
+    on_end: ?OnWorkerEnd = null,
 };
 
 //
@@ -146,7 +154,7 @@ pub const Worker = struct {
         errdefer self.queue.deinit();
         // The worker's options are the first message in its queue, which it takes with its own allocator.
         try self.queue.post(io, 0, setup.options_json);
-        self.thread = try std.Thread.spawn(.{}, initWorker, .{ &self.queue, main_queue, id, setup.tasks });
+        self.thread = try std.Thread.spawn(.{}, initWorker, .{ &self.queue, main_queue, id, setup.tasks, setup.on_end });
         return self;
     }
 
@@ -368,23 +376,26 @@ pub const WorkerRuntime = struct {
         const request_id = self.next_request_id;
         self.next_request_id += 1;
         {
-            var arena_state = std.heap.ArenaAllocator.init(allocator);
-            defer arena_state.deinit();
-            try self.port.postMessage(io, try json.stringify(arena_state.allocator(), .{
+            const request = try std.json.Stringify.valueAlloc(allocator, .{
                 .type = "native-app-request",
                 .requestId = request_id,
                 .function = function,
                 .input = input,
-            }));
+            }, .{ .emit_null_optional_fields = false });
+            defer allocator.free(request);
+            try self.port.postMessage(io, request);
         }
         self.waitFor(io, allocator, timers, .{
             .native_response = request_id,
         });
         const message = self.native_responses.fetchRemove(request_id).?.value;
         defer allocator.free(message.text);
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const response = try worker_messages.decode(worker_messages.INativeAppResponseMessage, arena_state.allocator(), message.text);
+        const response_parsed = try std.json.parseFromSlice(worker_messages.INativeAppResponseMessage, allocator, message.text, .{
+            .ignore_unknown_fields = true,
+            .allocate = .alloc_always,
+        });
+        defer response_parsed.deinit();
+        const response = response_parsed.value;
         if (response.@"error") |reason| {
             return .{
                 .failure = try allocator.dupe(u8, reason),
@@ -423,12 +434,11 @@ pub const WorkerRuntime = struct {
     // waits for.
     //
     fn meets(self: *WorkerRuntime, allocator: std.mem.Allocator, message: Message, target: WaitTarget) bool {
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, message.text, .{}) catch {
+        const parsed_result = std.json.parseFromSlice(std.json.Value, allocator, message.text, .{}) catch {
             return false;
         };
+        defer parsed_result.deinit();
+        const parsed = parsed_result.value;
         const message_type = worker_messages.typeOf(parsed) orelse {
             return false;
         };
@@ -476,11 +486,11 @@ pub const WorkerRuntime = struct {
     // Whether the message is a cancel-tasks message for the source.
     //
     fn cancelsSource(allocator: std.mem.Allocator, message: Message, source: []const u8) bool {
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena_state.allocator(), message.text, .{}) catch {
+        const parsed_result = std.json.parseFromSlice(std.json.Value, allocator, message.text, .{}) catch {
             return false;
         };
+        defer parsed_result.deinit();
+        const parsed = parsed_result.value;
         const message_type = worker_messages.typeOf(parsed) orelse {
             return false;
         };
@@ -521,12 +531,11 @@ pub const WorkerRuntime = struct {
     fn handleMessage(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: ?Timers, message: Message) ?Message {
         var keep_text = false;
         defer if (!keep_text) allocator.free(message.text);
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, message.text, .{}) catch {
+        const parsed_result = std.json.parseFromSlice(std.json.Value, allocator, message.text, .{}) catch {
             std.debug.panic("a worker was sent a message that is not JSON: {s}", .{message.text});
         };
+        defer parsed_result.deinit();
+        const parsed = parsed_result.value;
         const message_type = worker_messages.typeOf(parsed) orelse {
             std.debug.panic("a worker was sent a message with no type: {s}", .{message.text});
         };
@@ -535,9 +544,14 @@ pub const WorkerRuntime = struct {
             return message;
         }
         if (std.mem.eql(u8, message_type, "cancel-tasks")) {
-            const cancel = worker_messages.decodeValue(worker_messages.IWorkerCancelTasksMessage, arena, parsed) catch |err| {
+            const cancel_parsed = std.json.parseFromSlice(worker_messages.IWorkerCancelTasksMessage, allocator, message.text, .{
+                .ignore_unknown_fields = true,
+                .allocate = .alloc_always,
+            }) catch |err| {
                 std.debug.panic("a worker could not read a cancel-tasks message ({s}): {s}", .{ @errorName(err), message.text });
             };
+            defer cancel_parsed.deinit();
+            const cancel = cancel_parsed.value;
             if (self.current) |context| {
                 if (std.mem.eql(u8, context.task_source, cancel.source)) {
                     context.cancelled = true;
@@ -547,11 +561,17 @@ pub const WorkerRuntime = struct {
             return null;
         }
         if (std.mem.eql(u8, message_type, "task-completed")) {
-            const completed = worker_messages.decodeValue(worker_messages.IWorkerTaskCompletedMessage, arena, parsed) catch |err| {
+            const completed_parsed = std.json.parseFromSlice(worker_messages.IWorkerTaskCompletedMessage, allocator, message.text, .{
+                .ignore_unknown_fields = true,
+                .allocate = .alloc_always,
+            }) catch |err| {
                 std.debug.panic("a worker could not read a task-completed message ({s}): {s}", .{ @errorName(err), message.text });
             };
+            defer completed_parsed.deinit();
+            const completed = completed_parsed.value;
             if (self.current) |context| {
-                const completion = completionOf(arena, completed.result) catch @panic("out of memory reading a task's end");
+                const completion = completionOf(allocator, completed.result) catch @panic("out of memory reading a task's end");
+                defer if (completion.result_json) |text| allocator.free(text);
                 _ = context.childEnded(allocator, completed.taskId, completion) catch @panic("out of memory recording a child's end");
             }
             // Every wait that reads a task's end has the timers: only the wait for a native call's response may have none, and it reads
@@ -586,14 +606,18 @@ pub const WorkerRuntime = struct {
     // the worker keeps, the native call responses and the registrations of its task queues are allocated with it while it runs.
     //
     pub fn executeTask(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timer_list: *TimerList, execute: Message) void {
-        defer allocator.free(execute.text);
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const message = worker_messages.decode(worker_messages.IWorkerMessage, arena, execute.text) catch |err| {
+        defer {
+            allocator.free(execute.text);
+        }
+        // What the task keeps while it runs, from its messages to its native-call responses, lives here and is freed when the task ends.
+        var task_arena_state = std.heap.ArenaAllocator.init(allocator);
+        defer task_arena_state.deinit();
+        const task_arena = task_arena_state.allocator();
+        var message_parsed = worker_messages.decode(worker_messages.IWorkerMessage, task_arena, execute.text) catch |err| {
             std.debug.panic("a worker could not read an execute message ({s}): {s}", .{ @errorName(err), execute.text });
         };
-        self.moveKept(allocator, arena);
+        defer message_parsed.deinit();
+        const message = message_parsed.value;
         var task: RunningTask = .{
             .worker = self,
             .task_id = message.taskId,
@@ -606,7 +630,7 @@ pub const WorkerRuntime = struct {
         };
         self.current = &task;
         const timers = timer_list.interface();
-        const data_json = json.stringify(arena, message.data) catch @panic("out of memory copying a task's data");
+        const data_json = std.json.Stringify.valueAlloc(task_arena, message.data, .{ .emit_null_optional_fields = false }) catch @panic("out of memory copying a task's data");
         const context: task_runner.TaskContext = .{
             .task_id = message.taskId,
             .task_type = message.taskType,
@@ -616,36 +640,25 @@ pub const WorkerRuntime = struct {
             .config_path = self.options.configPath,
             .state_path = self.options.statePath,
         };
-        const completion = self.callHandler(io, arena, timers, &task, context, message.data);
-        task.awaitAllTasks(io, arena, timers);
-        self.port.postMessage(io, taskCompletedJson(arena, message.taskId, message.taskType, data_json, completion) catch @panic("out of memory reporting a task's end")) catch @panic("out of memory reporting a task's end");
+        // The handler gets the worker's allocator, not the task's arena: an arena is never given to the app.
+        const completion = self.callHandler(io, allocator, timers, &task, context, message.data);
+        defer if (completion.result_json) |text| allocator.free(text);
+        task.awaitAllTasks(io, allocator, timers);
+        self.port.postMessage(io, taskCompletedJson(task_arena, message.taskId, message.taskType, data_json, completion) catch @panic("out of memory reporting a task's end")) catch @panic("out of memory reporting a task's end");
         self.current = null;
-        // What the task allocated is freed with its arena, so nothing the worker keeps may point into it after: a timer the task set
+        task.deinit(allocator);
+        // What the task allocated is freed with its task_arena, so nothing the worker keeps may point into it after: a timer the task set
         // and did not clear holds pointers into the task, so it never runs, the registrations of its task queues are forgotten and
         // the messages kept while it ran are moved back to the worker's allocator.
         timer_list.clearAll();
-        self.backend.forgetAll();
+        self.backend.forgetAll(allocator);
         std.debug.assert(self.native_responses.count() == 0);
-        self.native_responses = .empty;
-        self.moveKept(arena, allocator);
-    }
-
-    //
-    // Moves the kept messages and the list that holds them from one allocator to the other.
-    //
-    fn moveKept(self: *WorkerRuntime, from: std.mem.Allocator, to: std.mem.Allocator) void {
-        var moved: std.ArrayList(Message) = .empty;
-        moved.ensureTotalCapacityPrecise(to, self.kept.items.len) catch @panic("out of memory moving the kept messages");
-        for (self.kept.items) |message| {
-            moved.appendAssumeCapacity(.{
-                .from = message.from,
-                .text = to.dupe(u8, message.text) catch @panic("out of memory moving the kept messages"),
-                .reply_to = message.reply_to,
-            });
-            from.free(message.text);
+        var response_iterator = self.native_responses.valueIterator();
+        while (response_iterator.next()) |response| {
+            allocator.free(response.text);
         }
-        self.kept.deinit(from);
-        self.kept = moved;
+        self.native_responses.deinit(allocator);
+        self.native_responses = .empty;
     }
 
     //
@@ -718,11 +731,14 @@ const Timers = timers_lib.Timers;
 // The function a worker's thread runs, as `initWorker` is in TypeScript: sets the worker up from its options, sends the main thread
 // "worker-ready" and reads its messages until it is sent "shutdown".
 //
-fn initWorker(queue: *MessageQueue, main_queue: *MessageQueue, id: u32, tasks: []const TaskHandlerEntry) void {
+fn initWorker(queue: *MessageQueue, main_queue: *MessageQueue, id: u32, tasks: []const TaskHandlerEntry, on_end: ?OnWorkerEnd) void {
     // The worker's own allocator, which everything on its thread is allocated with.
     var thread_allocator: ThreadAllocator = .init;
     defer thread_allocator.deinit();
     const allocator = thread_allocator.allocator();
+    // The app frees what it kept in thread-local state on this thread before the allocator reports what is left. Declared after the
+    // allocator's own defer, so it runs first.
+    defer if (on_end) |end| end(allocator);
     // The worker's own Io, which its tasks sleep and use files with and which it posts to and takes from the queues with.
     var threaded: std.Io.Threaded = .init_single_threaded;
     threaded.allocator = allocator;
@@ -734,12 +750,15 @@ fn initWorker(queue: *MessageQueue, main_queue: *MessageQueue, id: u32, tasks: [
     const options_message = queue.take(io, allocator, .none) orelse {
         @panic("a worker's queue closed before it was sent its options");
     };
-    var options_arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer options_arena_state.deinit();
-    const options = worker_messages.decode(IWorkerOptions, options_arena_state.allocator(), options_message.text) catch |err| {
+    const options_parsed = std.json.parseFromSlice(IWorkerOptions, allocator, options_message.text, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch |err| {
         std.debug.panic("a worker could not read its options ({s}): {s}", .{ @errorName(err), options_message.text });
     };
     allocator.free(options_message.text);
+    defer options_parsed.deinit();
+    const options = options_parsed.value;
     var environment: ?std.process.Environ.Map = if (options.environment) |value| environmentFromJson(allocator, value) catch |err| {
         std.debug.panic("a worker could not read its environment: {s}", .{@errorName(err)});
     } else null;
@@ -749,15 +768,20 @@ fn initWorker(queue: *MessageQueue, main_queue: *MessageQueue, id: u32, tasks: [
     // Test providers are used when NODE_ENV is "testing", as in TypeScript.
     const testing = std.mem.eql(u8, utils.process_env.getEnv("NODE_ENV") orelse "", "testing");
     var random_uuids: utils.random_uuid_generator.RandomUuidGenerator = .{};
-    var test_uuids: ?utils.file_test_uuid_generator.TestUuidGenerator = if (testing) utils.file_test_uuid_generator.TestUuidGenerator.init(options_arena_state.allocator()) catch @panic("out of memory starting a worker") else null;
+    var test_uuids: ?utils.file_test_uuid_generator.TestUuidGenerator = if (testing) utils.file_test_uuid_generator.TestUuidGenerator.init(allocator) catch @panic("out of memory starting a worker") else null;
+    defer if (test_uuids) |generator| generator.deinit(allocator);
     var timestamps: utils.timestamp_provider.TimestampProvider = .{};
     var test_timestamps: utils.test_timestamp_provider.TestTimestampProvider = .{};
     const uuid_generator = if (test_uuids) |*generator| generator.uuidGenerator() else random_uuids.uuidGenerator();
     const timestamp_provider = if (testing) test_timestamps.timestampProvider() else timestamps.timestampProvider();
-    const session_id = if (options.sessionId.len > 0) options.sessionId else uuid_generator.generate(options_arena_state.allocator(), io) catch |err| {
-        reportCannotStart(options_arena_state.allocator(), io, main_queue, id, err);
+    // The options own the session id they carry, which options_parsed frees. A worker given none makes its own, which this
+    // function owns and frees when the worker ends.
+    const made_session_id = options.sessionId.len == 0;
+    const session_id = if (!made_session_id) options.sessionId else uuid_generator.generate(allocator, io) catch |err| {
+        reportCannotStart(allocator, io, main_queue, id, err);
         return;
     };
+    defer if (made_session_id) allocator.free(session_id);
     // The worker's log and console lines go to the main thread, the only thread that writes stdout, stderr and log files.
     var worker_log: QueueLog = .{
         .queue = main_queue,
@@ -798,6 +822,11 @@ fn initWorker(queue: *MessageQueue, main_queue: *MessageQueue, id: u32, tasks: [
             allocator.free(message.text);
         }
         runtime.kept.deinit(allocator);
+        var response_iterator = runtime.native_responses.valueIterator();
+        while (response_iterator.next()) |response| {
+            allocator.free(response.text);
+        }
+        runtime.native_responses.deinit(allocator);
         runtime.backend.deinit(allocator);
     }
     task_queue.queue_backend.setQueueBackend(runtime.backend.queueBackend());
@@ -809,10 +838,11 @@ fn initWorker(queue: *MessageQueue, main_queue: *MessageQueue, id: u32, tasks: [
 //
 // Tells the main thread a worker cannot start, and why, before its thread ends.
 //
-fn reportCannotStart(arena: std.mem.Allocator, io: std.Io, main_queue: *MessageQueue, id: u32, err: anyerror) void {
-    const failure = worker_messages.encode(arena, worker_messages.IWorkerErrorMessage{
+fn reportCannotStart(allocator: std.mem.Allocator, io: std.Io, main_queue: *MessageQueue, id: u32, err: anyerror) void {
+    const failure = worker_messages.encode(allocator, worker_messages.IWorkerErrorMessage{
         .message = utils.errors.errorMessage(err),
     }) catch @panic("out of memory reporting that a worker could not start");
+    defer allocator.free(failure);
     main_queue.post(io, id, failure) catch @panic("out of memory reporting that a worker could not start");
 }
 
@@ -842,7 +872,7 @@ pub fn completionOf(allocator: std.mem.Allocator, result: task_queue.types.ITask
         .Succeeded => {
             return .{
                 .status = .succeeded,
-                .result_json = if (result.outputs) |outputs| try json.stringify(allocator, outputs) else null,
+                .result_json = if (result.outputs) |outputs| try std.json.Stringify.valueAlloc(allocator, outputs, .{ .emit_null_optional_fields = false }) else null,
                 .error_message = null,
             };
         },

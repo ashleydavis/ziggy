@@ -132,9 +132,9 @@ pub const RemoteControl = struct {
             @panic("ziggy remote control: the queue the connection thread reports its start on closed");
         };
         defer allocator.free(report.text);
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const parsed = try std.json.parseFromSliceLeaky(StartReport, arena_state.allocator(), report.text, .{});
+        const parsed_result = try std.json.parseFromSlice(StartReport, allocator, report.text, .{});
+        defer parsed_result.deinit();
+        const parsed = parsed_result.value;
         const socket_number = parsed.socket orelse {
             thread.join();
             std.debug.print("ziggy remote control: could not connect to the remote control server at ws://{s}/: {s}\n", .{ address_text, parsed.@"error" orelse "unknown" });
@@ -300,17 +300,17 @@ fn serveConnection(given: ConnectionStart) void {
 
     const address = given.address[0..given.address_length];
     var client = connect(io, allocator, address) catch |err| {
-        const report = json.stringify(allocator, .{
+        const report = std.json.Stringify.valueAlloc(allocator, .{
             .@"error" = @errorName(err),
-        }) catch @panic("out of memory reporting a failed remote control connection");
+        }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory reporting a failed remote control connection");
         defer allocator.free(report);
         given.started.post(io, from_main, report) catch @panic("out of memory reporting a failed remote control connection");
         return;
     };
     {
-        const report = json.stringify(allocator, .{
+        const report = std.json.Stringify.valueAlloc(allocator, .{
             .socket = socketNumber(client.stream.stream.socket.handle),
-        }) catch @panic("out of memory reporting the remote control connection");
+        }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory reporting the remote control connection");
         defer allocator.free(report);
         given.started.post(io, from_main, report) catch @panic("out of memory reporting the remote control connection");
     }
@@ -417,9 +417,9 @@ const Connection = struct {
             }
             var quit_after_reply = false;
             const reply = self.handleLine(io, allocator, message.data, &quit_after_reply) catch |err| blk: {
-                const text = json.stringify(allocator, .{
+                const text = std.json.Stringify.valueAlloc(allocator, .{
                     .@"error" = @errorName(err),
-                }) catch {
+                }, .{ .emit_null_optional_fields = false }) catch {
                     return false;
                 };
                 break :blk text;
@@ -457,12 +457,11 @@ const Connection = struct {
     fn handleLine(self: *Connection, io: std.Io, allocator: std.mem.Allocator, line: []const u8, quit_after_reply: *bool) ![]u8 {
         const native = self.start.native;
         const command_json = line;
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const command = std.json.parseFromSliceLeaky(std.json.Value, arena, command_json, .{}) catch {
+        const command_parsed = std.json.parseFromSlice(std.json.Value, allocator, command_json, .{}) catch {
             return try allocator.dupe(u8, "{\"error\":\"InvalidCommand\"}");
         };
+        defer command_parsed.deinit();
+        const command = command_parsed.value;
         const name = json.getString(command, "command") orelse {
             return try allocator.dupe(u8, "{\"error\":\"InvalidCommand\"}");
         };
@@ -486,7 +485,7 @@ const Connection = struct {
             if (std.mem.eql(u8, action, "reload")) {
                 try self.start.main_queue.post(io, from_remote_control, "{\"type\":\"test-ui-reloading\"}");
             }
-            try native.app.call(io, arena, .{
+            try native.app.call(io, allocator, .{
                 .menu_action = action,
             }, null);
             return try allocator.dupe(u8, "{\"ok\":true}");
@@ -502,20 +501,26 @@ const Connection = struct {
             }
             try self.waitForUi(io, allocator);
             // The native app's result comes back on the connection's own queue.
-            try native.app.call(io, arena, .{
+            try native.app.call(io, allocator, .{
                 .screenshot = output_path,
             }, .{
                 .queue = &self.replies,
                 .call_id = 0,
             });
-            const reply = self.replies.take(io, arena, .none) orelse {
+            const reply = self.replies.take(io, allocator, .none) orelse {
                 @panic("ziggy remote control: a connection's queue closed while it waited for a screenshot");
             };
-            const response = try worker_messages.decode(worker_messages.INativeAppResponseMessage, arena, reply.text);
+            defer allocator.free(reply.text);
+            const response_parsed = try std.json.parseFromSlice(worker_messages.INativeAppResponseMessage, allocator, reply.text, .{
+                .ignore_unknown_fields = true,
+                .allocate = .alloc_always,
+            });
+            defer response_parsed.deinit();
+            const response = response_parsed.value;
             if (response.@"error") |reason| {
-                return try json.stringify(allocator, .{
+                return try std.json.Stringify.valueAlloc(allocator, .{
                     .@"error" = reason,
-                });
+                }, .{ .emit_null_optional_fields = false });
             }
             return try allocator.dupe(u8, "{\"ok\":true}");
         }
@@ -526,30 +531,36 @@ const Connection = struct {
                 return try allocator.dupe(u8, "{\"error\":\"InvalidCommand\"}");
             };
             _ = shortcut.parse(key) catch {
-                return try json.stringify(allocator, .{
+                return try std.json.Stringify.valueAlloc(allocator, .{
                     .@"error" = "InvalidKey",
                     .key = key,
-                });
+                }, .{ .emit_null_optional_fields = false });
             };
             if (!native.has_key_press) {
                 return try allocator.dupe(u8, "{\"error\":\"NativeCallMissing\"}");
             }
             try self.waitForUi(io, allocator);
             // The native app's result comes back on the connection's own queue.
-            try native.app.call(io, arena, .{
+            try native.app.call(io, allocator, .{
                 .key_press = key,
             }, .{
                 .queue = &self.replies,
                 .call_id = 0,
             });
-            const reply = self.replies.take(io, arena, .none) orelse {
+            const reply = self.replies.take(io, allocator, .none) orelse {
                 @panic("ziggy remote control: a connection's queue closed while it waited for a key press");
             };
-            const response = try worker_messages.decode(worker_messages.INativeAppResponseMessage, arena, reply.text);
+            defer allocator.free(reply.text);
+            const response_parsed = try std.json.parseFromSlice(worker_messages.INativeAppResponseMessage, allocator, reply.text, .{
+                .ignore_unknown_fields = true,
+                .allocate = .alloc_always,
+            });
+            defer response_parsed.deinit();
+            const response = response_parsed.value;
             if (response.@"error") |reason| {
-                return try json.stringify(allocator, .{
+                return try std.json.Stringify.valueAlloc(allocator, .{
                     .@"error" = reason,
-                });
+                }, .{ .emit_null_optional_fields = false });
             }
             return try allocator.dupe(u8, "{\"ok\":true}");
         }
@@ -560,23 +571,27 @@ const Connection = struct {
             const paths = command.object.get("paths") orelse {
                 return try allocator.dupe(u8, "{\"error\":\"InvalidCommand\"}");
             };
-            const paths_json = try json.stringify(arena, paths);
-            const files_json = dropped_files.check(arena, io, paths_json) catch |err| {
+            const paths_json = try std.json.Stringify.valueAlloc(allocator, paths, .{ .emit_null_optional_fields = false });
+            defer allocator.free(paths_json);
+            const files_json = dropped_files.check(allocator, io, paths_json) catch |err| {
                 return try json.stringify(allocator, .{
                     .@"error" = @errorName(err),
                 });
             };
-            const recorded = try self.callMain(io, allocator, try json.stringify(arena, .{
+            defer allocator.free(files_json);
+            const drop_message = try json.stringify(allocator, .{
                 .type = "test-drop",
                 .files = json.Raw{
                     .text = files_json,
                 },
-            }));
+            });
+            defer allocator.free(drop_message);
+            const recorded = try self.callMain(io, allocator, drop_message);
             // A drop that names a "dataId" is also a drop on that element of the frontend, so the command is also sent to the
             // frontend, which drops the same files on it, and its reply is the reply.
             if (command.object.get("dataId") != null) {
                 allocator.free(recorded);
-                return try self.callUi(io, allocator, arena, command_json);
+                return try self.callUi(io, allocator, command_json);
             }
             return recorded;
         }
@@ -594,12 +609,14 @@ const Connection = struct {
                     return try allocator.dupe(u8, "{\"error\":\"InvalidCommand\"}");
                 }
             }
-            return try self.callMain(io, allocator, try json.stringify(arena, .{
+            const pick_message = try std.json.Stringify.valueAlloc(allocator, .{
                 .type = "test-pick-answer",
                 .paths = paths,
-            }));
+            }, .{ .emit_null_optional_fields = false });
+            defer allocator.free(pick_message);
+            return try self.callMain(io, allocator, pick_message);
         }
-        return try self.callUi(io, allocator, arena, command_json);
+        return try self.callUi(io, allocator, command_json);
     }
 
     //
@@ -616,13 +633,15 @@ const Connection = struct {
     //
     // Sends a command to the frontend, through the main thread, and waits for its reply.
     //
-    fn callUi(self: *Connection, io: std.Io, allocator: std.mem.Allocator, arena: std.mem.Allocator, command_json: []const u8) ![]u8 {
-        return try self.callMain(io, allocator, try json.stringify(arena, .{
+    fn callUi(self: *Connection, io: std.Io, allocator: std.mem.Allocator, command_json: []const u8) ![]u8 {
+        const message = try json.stringify(allocator, .{
             .type = "test-ui-command",
             .command = json.Raw{
                 .text = command_json,
             },
-        }));
+        });
+        defer allocator.free(message);
+        return try self.callMain(io, allocator, message);
     }
 
     //

@@ -35,10 +35,10 @@ const release_source = "concurrency-release";
 // The task types the pools of these tests run, each with its handler. "concurrency-no-such-handler" is not one of them.
 //
 const test_task_types = [_]ziggy.task_runner.TaskHandlerEntry{
-    .{ .name = "concurrency-task", .handler = ziggy.task_runner.fromQueueHandler(recordingTaskHandler) },
-    .{ .name = "concurrency-failing-task", .handler = ziggy.task_runner.fromQueueHandler(failingHandler) },
-    .{ .name = "concurrency-cancellation-task", .handler = ziggy.task_runner.fromQueueHandler(cancellationCheckingHandler) },
-    .{ .name = "concurrency-event-task", .handler = ziggy.task_runner.fromQueueHandler(eventSendingTaskHandler) },
+    .{ .name = "concurrency-task", .handler = recordingTaskHandler },
+    .{ .name = "concurrency-failing-task", .handler = failingHandler },
+    .{ .name = "concurrency-cancellation-task", .handler = cancellationCheckingHandler },
+    .{ .name = "concurrency-event-task", .handler = eventSendingTaskHandler },
 };
 
 //
@@ -62,6 +62,7 @@ fn createPool(allocator: std.mem.Allocator, workers: usize) !*WorkerPool {
 //
 fn pendingTaskTypes(allocator: std.mem.Allocator, pool: *WorkerPool) ![]const []const u8 {
     const task_types = try allocator.alloc([]const u8, pool.pending_tasks.items.len);
+    errdefer allocator.free(task_types);
     for (pool.pending_tasks.items, task_types) |task, *task_type| {
         task_type.* = try allocator.dupe(u8, task.task_type);
     }
@@ -69,10 +70,20 @@ fn pendingTaskTypes(allocator: std.mem.Allocator, pool: *WorkerPool) ![]const []
 }
 
 //
-// Parses JSON text into a task data value.
+// Frees the types pendingTaskTypes copied.
 //
-fn json(allocator: std.mem.Allocator, text: []const u8) !std.json.Value {
-    return std.json.parseFromSliceLeaky(std.json.Value, allocator, text, .{});
+fn freePendingTaskTypes(allocator: std.mem.Allocator, task_types: []const []const u8) void {
+    for (task_types) |task_type| {
+        allocator.free(task_type);
+    }
+    allocator.free(task_types);
+}
+
+//
+// Parses JSON text into a value the caller frees.
+//
+fn json(allocator: std.mem.Allocator, text: []const u8) !std.json.Parsed(std.json.Value) {
+    return std.json.parseFromSlice(std.json.Value, allocator, text, .{});
 }
 
 //
@@ -138,52 +149,57 @@ fn waitForRelease(allocator: std.mem.Allocator, io: std.Io, timers: Timers) !voi
 //
 // A handler that sends an event naming the task when it starts, holds its worker when its data requests it, and returns the name.
 //
-fn recordingTaskHandler(allocator: std.mem.Allocator, io: std.Io, timers: Timers, log: logging.ILog, data: std.json.Value, context: ITaskContext) anyerror!std.json.Value {
+fn recordingTaskHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
+    _ = context;
     const name = data.object.get("name").?.string;
     var event: std.json.ObjectMap = .empty;
+    defer event.deinit(allocator);
     try event.put(allocator, "type", .{ .string = "started" });
     try event.put(allocator, "name", .{ .string = name });
-    context.sendEvent(io, allocator, log, .{ .object = event });
+    try services.sendEvent(io, allocator, std.json.Value{ .object = event });
     if (data.object.get("hold") != null) {
         try waitForRelease(allocator, io, timers);
     }
-    return .{ .string = name };
+    return try std.json.Stringify.valueAlloc(allocator, std.json.Value{ .string = name }, .{ .emit_null_optional_fields = false });
 }
 
 //
 // A handler that sends an event and returns the task's name.
 //
-fn eventSendingTaskHandler(allocator: std.mem.Allocator, io: std.Io, timers: Timers, log: logging.ILog, data: std.json.Value, context: ITaskContext) anyerror!std.json.Value {
+fn eventSendingTaskHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
+    _ = context;
     const name = data.object.get("name").?.string;
-    context.sendEvent(io, allocator, log, try json(allocator, "{\"type\":\"note\"}"));
-    return .{ .string = name };
+    const event = try json(allocator, "{\"type\":\"note\"}");
+    defer event.deinit();
+    try services.sendEvent(io, allocator, event.value);
+    return try std.json.Stringify.valueAlloc(allocator, std.json.Value{ .string = name }, .{ .emit_null_optional_fields = false });
 }
 
 //
 // A handler that waits to be cancelled, for up to 30 seconds, and returns whether it saw the cancel.
 //
-fn cancellationCheckingHandler(allocator: std.mem.Allocator, io: std.Io, timers: Timers, log: logging.ILog, data: std.json.Value, context: ITaskContext) anyerror!std.json.Value {
-    _ = log;
+fn cancellationCheckingHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
+    _ = context;
     _ = data;
     var attempts: usize = 0;
-    while (!context.isCancelled(io, allocator) and attempts < 3000) : (attempts += 1) {
+    while (!services.isCancelled(io, allocator) and attempts < 3000) : (attempts += 1) {
         io.sleep(.fromMilliseconds(10), .awake) catch {};
     }
-    return .{ .bool = context.isCancelled(io, allocator) };
+    return try std.json.Stringify.valueAlloc(allocator, services.isCancelled(io, allocator), .{ .emit_null_optional_fields = false });
 }
 
 //
 // A handler that fails.
 //
-fn failingHandler(allocator: std.mem.Allocator, io: std.Io, timers: Timers, log: logging.ILog, data: std.json.Value, context: ITaskContext) anyerror!std.json.Value {
-    _ = log;
-    _ = allocator;
-    _ = io;
+fn failingHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
+    _ = services;
     _ = timers;
-    _ = data;
+    _ = io;
+    _ = allocator;
     _ = context;
+    _ = data;
     return errors.throwError("task blew up", .{});
 }
 
@@ -214,6 +230,21 @@ const ResultRecorder = struct {
         try self.statuses.append(allocator, result.status);
         try self.errorMessages.append(allocator, try allocator.dupe(u8, if (result.@"error") |task_error| task_error.message else ""));
         try self.outputs.append(allocator, try std.json.Stringify.valueAlloc(allocator, result.outputs orelse .null, .{}));
+    }
+
+    //
+    // Frees the copies the recorder keeps.
+    //
+    fn deinit(self: *ResultRecorder, allocator: std.mem.Allocator) void {
+        self.statuses.deinit(allocator);
+        for (self.errorMessages.items) |message| {
+            allocator.free(message);
+        }
+        self.errorMessages.deinit(allocator);
+        for (self.outputs.items) |output| {
+            allocator.free(output);
+        }
+        self.outputs.deinit(allocator);
     }
 };
 
@@ -249,6 +280,20 @@ const EventRecorder = struct {
     //
     // Whether a task of the name has sent "started".
     //
+    //
+    // Frees the copies the recorder keeps.
+    //
+    fn deinit(self: *EventRecorder, allocator: std.mem.Allocator) void {
+        for (self.taskIds.items) |task_id| {
+            allocator.free(task_id);
+        }
+        self.taskIds.deinit(allocator);
+        for (self.started.items) |name| {
+            allocator.free(name);
+        }
+        self.started.deinit(allocator);
+    }
+
     fn sawStart(self: *const EventRecorder, name: []const u8) bool {
         for (self.started.items) |started| {
             if (std.mem.eql(u8, started, name)) {
@@ -313,7 +358,9 @@ fn withOneWorkerBusy(io: std.Io, allocator: std.mem.Allocator, timers: Timers, u
     setQueueBackend(backend.queueBackend());
     const queue = try TaskQueue.init(allocator, uuid_generator, "busy-source");
     _ = try queue.onAnyTaskEvent(allocator, .{ .context = events, .function = EventRecorder.record });
-    _ = try queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"busy\",\"hold\":true}"), null, null);
+    var data = try json(allocator, "{\"name\":\"busy\",\"hold\":true}");
+    defer data.deinit();
+    allocator.free(try queue.addTask(io, allocator, console_log, "concurrency-task", data.value, null, null));
     // Waits until the busy task has taken the slot, so whatever is added next is definitely still waiting.
     while (!events.sawStart("busy")) {
         backend.waitForMessage(io, allocator, timers, console_log);
@@ -323,14 +370,13 @@ fn withOneWorkerBusy(io: std.Io, allocator: std.mem.Allocator, timers: Timers, u
 
 test "a worker takes the next task as soon as the one it is running finishes" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     const timers = timer_list.interface();
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var events: EventRecorder = .empty;
+    defer events.deinit(allocator);
     const busy = try withOneWorkerBusy(io, allocator, timers, uuid_generator.uuidGenerator(), &events);
     defer {
         busy.queue.deinit(io, allocator, console_log);
@@ -338,12 +384,16 @@ test "a worker takes the next task as soon as the one it is running finishes" {
         busy.backend.destroy(io, allocator, timers, console_log);
     }
     var results: ResultRecorder = .empty;
+    defer results.deinit(allocator);
     _ = try busy.queue.onTaskComplete(allocator, .{ .context = &results, .function = ResultRecorder.record });
 
-    _ = try busy.queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"next\"}"), null, null);
+    var next_data = try json(allocator, "{\"name\":\"next\"}");
+    defer next_data.deinit();
+    allocator.free(try busy.queue.addTask(io, allocator, console_log, "concurrency-task", next_data.value, null, null));
 
     // The worker is busy, so the second task is waiting rather than running.
     const pendingBefore = try pendingTaskTypes(allocator, busy.backend);
+    defer freePendingTaskTypes(allocator, pendingBefore);
     try std.testing.expectEqual(@as(usize, 1), pendingBefore.len);
     try std.testing.expectEqualStrings("concurrency-task", pendingBefore[0]);
     try std.testing.expectEqual(@as(usize, 0), results.statuses.items.len);
@@ -355,19 +405,20 @@ test "a worker takes the next task as soon as the one it is running finishes" {
     try std.testing.expectEqual(@as(usize, 2), results.outputs.items.len);
     try std.testing.expectEqualStrings("\"busy\"", results.outputs.items[0]);
     try std.testing.expectEqualStrings("\"next\"", results.outputs.items[1]);
-    try std.testing.expectEqual(@as(usize, 0), (try pendingTaskTypes(allocator, busy.backend)).len);
+    const pending_after_cancel = try pendingTaskTypes(allocator, busy.backend);
+    defer freePendingTaskTypes(allocator, pending_after_cancel);
+    try std.testing.expectEqual(@as(usize, 0), pending_after_cancel.len);
 }
 
 test "a task that fails still hands the slot to the next task" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     const timers = timer_list.interface();
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var events: EventRecorder = .empty;
+    defer events.deinit(allocator);
     const busy = try withOneWorkerBusy(io, allocator, timers, uuid_generator.uuidGenerator(), &events);
     defer {
         busy.queue.deinit(io, allocator, console_log);
@@ -375,11 +426,16 @@ test "a task that fails still hands the slot to the next task" {
         busy.backend.destroy(io, allocator, timers, console_log);
     }
     var results: ResultRecorder = .empty;
+    defer results.deinit(allocator);
     _ = try busy.queue.onTaskComplete(allocator, .{ .context = &results, .function = ResultRecorder.record });
 
     // The failing task is queued behind the busy one, so it fails only once the slot is free.
-    _ = try busy.queue.addTask(io, allocator, console_log, "concurrency-failing-task", try json(allocator, "{\"name\":\"failing\"}"), null, null);
-    _ = try busy.queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"after-failure\"}"), null, null);
+    var failing_data = try json(allocator, "{\"name\":\"failing\"}");
+    defer failing_data.deinit();
+    var after_failure_data = try json(allocator, "{\"name\":\"after-failure\"}");
+    defer after_failure_data.deinit();
+    allocator.free(try busy.queue.addTask(io, allocator, console_log, "concurrency-failing-task", failing_data.value, null, null));
+    allocator.free(try busy.queue.addTask(io, allocator, console_log, "concurrency-task", after_failure_data.value, null, null));
 
     busy.backend.queueBackend().cancelTasks(io, allocator, console_log, release_source);
     try busy.queue.awaitAllTasks(io, allocator, timers, console_log);
@@ -396,9 +452,7 @@ test "a task that fails still hands the slot to the next task" {
 
 test "a running task sees that it has been cancelled" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     const timers = timer_list.interface();
@@ -412,9 +466,10 @@ test "a running task sees that it has been cancelled" {
         backend.destroy(io, allocator, timers, console_log);
     }
     var results: ResultRecorder = .empty;
+    defer results.deinit(allocator);
     _ = try queue.onTaskComplete(allocator, .{ .context = &results, .function = ResultRecorder.record });
 
-    _ = try queue.addTask(io, allocator, console_log, "concurrency-cancellation-task", .null, null, null);
+    allocator.free(try queue.addTask(io, allocator, console_log, "concurrency-cancellation-task", .null, null, null));
 
     // The task polls isCancelled, so cancelling the source once it runs is what it is waiting for.
     waitUntilRunning(io, allocator, timers, backend);
@@ -429,14 +484,13 @@ test "a running task sees that it has been cancelled" {
 
 test "cancelTasks drops the waiting tasks of the cancelled source and leaves other sources alone" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     const timers = timer_list.interface();
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var events: EventRecorder = .empty;
+    defer events.deinit(allocator);
     const busy = try withOneWorkerBusy(io, allocator, timers, uuid_generator.uuidGenerator(), &events);
     var other_queue = try TaskQueue.init(allocator, uuid_generator.uuidGenerator(), "other-source");
     defer {
@@ -446,20 +500,31 @@ test "cancelTasks drops the waiting tasks of the cancelled source and leaves oth
         busy.backend.destroy(io, allocator, timers, console_log);
     }
     var busy_results: ResultRecorder = .empty;
+    defer busy_results.deinit(allocator);
     _ = try busy.queue.onTaskComplete(allocator, .{ .context = &busy_results, .function = ResultRecorder.record });
     var other_results: ResultRecorder = .empty;
+    defer other_results.deinit(allocator);
     _ = try other_queue.onTaskComplete(allocator, .{ .context = &other_results, .function = ResultRecorder.record });
 
     // Three waiting tasks: two of the cancelled source and one of another.
-    _ = try busy.queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"cancelled-1\"}"), null, null);
-    _ = try busy.queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"cancelled-2\"}"), null, null);
-    _ = try other_queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"other\"}"), null, null);
-    try std.testing.expectEqual(@as(usize, 3), (try pendingTaskTypes(allocator, busy.backend)).len);
+    var cancelled1_data = try json(allocator, "{\"name\":\"cancelled-1\"}");
+    defer cancelled1_data.deinit();
+    var cancelled2_data = try json(allocator, "{\"name\":\"cancelled-2\"}");
+    defer cancelled2_data.deinit();
+    var other_data = try json(allocator, "{\"name\":\"other\"}");
+    defer other_data.deinit();
+    allocator.free(try busy.queue.addTask(io, allocator, console_log, "concurrency-task", cancelled1_data.value, null, null));
+    allocator.free(try busy.queue.addTask(io, allocator, console_log, "concurrency-task", cancelled2_data.value, null, null));
+    allocator.free(try other_queue.addTask(io, allocator, console_log, "concurrency-task", other_data.value, null, null));
+    const pending_before_cancel = try pendingTaskTypes(allocator, busy.backend);
+    defer freePendingTaskTypes(allocator, pending_before_cancel);
+    try std.testing.expectEqual(@as(usize, 3), pending_before_cancel.len);
 
     busy.backend.queueBackend().cancelTasks(io, allocator, console_log, "busy-source");
 
     // Only the other source's task is left waiting.
     const pendingAfter = try pendingTaskTypes(allocator, busy.backend);
+    defer freePendingTaskTypes(allocator, pendingAfter);
     try std.testing.expectEqual(@as(usize, 1), pendingAfter.len);
 
     busy.backend.queueBackend().cancelTasks(io, allocator, console_log, release_source);
@@ -476,9 +541,7 @@ test "cancelTasks drops the waiting tasks of the cancelled source and leaves oth
 
 test "a task cancelled while it runs still reports its result, and its waiter was already given none" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     const timers = timer_list.interface();
@@ -496,8 +559,12 @@ test "a task cancelled while it runs still reports its result, and its waiter wa
     }
 
     var results: ResultRecorder = .empty;
+    defer results.deinit(allocator);
     _ = try queue.onTaskComplete(allocator, .{ .context = &results, .function = ResultRecorder.record });
-    const taskId = try queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"busy\",\"hold\":true}"), null, null);
+    var busy_data = try json(allocator, "{\"name\":\"busy\",\"hold\":true}");
+    defer busy_data.deinit();
+    const taskId = try queue.addTask(io, allocator, console_log, "concurrency-task", busy_data.value, null, null);
+    defer allocator.free(taskId);
 
     // Cancelling resolves the waiter with no result, because the task could still have failed or succeeded and the caller is told
     // nothing came of it. The cancel comes from the completion of the other queue's task, while awaitTask waits.
@@ -506,7 +573,9 @@ test "a task cancelled while it runs still reports its result, and its waiter wa
         .source = "cancel-source",
     };
     _ = try other_queue.onTaskComplete(allocator, .{ .context = &cancel, .function = cancelSourceOnComplete });
-    _ = try other_queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"other\"}"), null, null);
+    var other_data = try json(allocator, "{\"name\":\"other\"}");
+    defer other_data.deinit();
+    allocator.free(try other_queue.addTask(io, allocator, console_log, "concurrency-task", other_data.value, null, null));
     const outcome = try queue.awaitTask(io, allocator, timers, console_log, taskId);
     try std.testing.expect(outcome == null);
 
@@ -515,7 +584,9 @@ test "a task cancelled while it runs still reports its result, and its waiter wa
 
     // Nothing is awaiting the result now (the waiter was resolved by the cancel), so the queue's
     // callbacks run when the thread next waits on it.
-    _ = try queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"after-cancel\"}"), null, null);
+    var after_cancel_data = try json(allocator, "{\"name\":\"after-cancel\"}");
+    defer after_cancel_data.deinit();
+    allocator.free(try queue.addTask(io, allocator, console_log, "concurrency-task", after_cancel_data.value, null, null));
     try queue.awaitAllTasks(io, allocator, timers, console_log);
 
     try std.testing.expectEqual(@as(usize, 2), results.statuses.items.len);
@@ -525,14 +596,13 @@ test "a task cancelled while it runs still reports its result, and its waiter wa
 
 test "shutdown drops the tasks still waiting for a slot" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     const timers = timer_list.interface();
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var events: EventRecorder = .empty;
+    defer events.deinit(allocator);
     const busy = try withOneWorkerBusy(io, allocator, timers, uuid_generator.uuidGenerator(), &events);
     defer {
         busy.queue.deinit(io, allocator, console_log);
@@ -541,14 +611,21 @@ test "shutdown drops the tasks still waiting for a slot" {
     }
     // Every result the pool gives, whichever queue it is for.
     var results: ResultRecorder = .empty;
+    defer results.deinit(allocator);
     _ = try busy.backend.queueBackend().onTaskComplete(allocator, .{ .context = &results, .function = ResultRecorder.record });
-    _ = try busy.queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"dropped\"}"), null, null);
-    try std.testing.expectEqual(@as(usize, 1), (try pendingTaskTypes(allocator, busy.backend)).len);
+    var dropped_data = try json(allocator, "{\"name\":\"dropped\"}");
+    defer dropped_data.deinit();
+    allocator.free(try busy.queue.addTask(io, allocator, console_log, "concurrency-task", dropped_data.value, null, null));
+    const pending_before_shutdown = try pendingTaskTypes(allocator, busy.backend);
+    defer freePendingTaskTypes(allocator, pending_before_shutdown);
+    try std.testing.expectEqual(@as(usize, 1), pending_before_shutdown.len);
 
     // Shutting the queue down cancels the backend's tasks of its source, which takes the waiting one
     // with it and leaves the running one to finish on its own.
     busy.queue.shutdown(io, allocator, console_log);
-    try std.testing.expectEqual(@as(usize, 0), (try pendingTaskTypes(allocator, busy.backend)).len);
+    const pending_after_shutdown = try pendingTaskTypes(allocator, busy.backend);
+    defer freePendingTaskTypes(allocator, pending_after_shutdown);
+    try std.testing.expectEqual(@as(usize, 0), pending_after_shutdown.len);
 
     busy.backend.queueBackend().cancelTasks(io, allocator, console_log, release_source);
     while (busy.backend.isBusy()) {
@@ -723,9 +800,7 @@ const CountingBackend = struct {
 
 test "deinit after an explicit shutdown does not cancel the source a second time" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var backend: CountingBackend = .{
@@ -754,9 +829,7 @@ test "deinit after an explicit shutdown does not cancel the source a second time
 
 test "deinit on a queue that was never shut down cancels the source once" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var backend: CountingBackend = .{
@@ -783,9 +856,7 @@ test "deinit on a queue that was never shut down cancels the source once" {
 
 test "an event sent by a task of another source is not delivered" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     const timers = timer_list.interface();
@@ -802,11 +873,15 @@ test "an event sent by a task of another source is not delivered" {
     }
 
     var events: EventRecorder = .empty;
+    defer events.deinit(allocator);
     _ = try queue.onAnyTaskEvent(allocator, .{ .context = &events, .function = EventRecorder.record });
     var other_results: ResultRecorder = .empty;
+    defer other_results.deinit(allocator);
     _ = try other_queue.onTaskComplete(allocator, .{ .context = &other_results, .function = ResultRecorder.record });
 
-    _ = try other_queue.addTask(io, allocator, console_log, "concurrency-event-task", try json(allocator, "{\"name\":\"other\"}"), null, null);
+    var other_data = try json(allocator, "{\"name\":\"other\"}");
+    defer other_data.deinit();
+    allocator.free(try other_queue.addTask(io, allocator, console_log, "concurrency-event-task", other_data.value, null, null));
     try other_queue.awaitAllTasks(io, allocator, timers, console_log);
     try queue.awaitAllTasks(io, allocator, timers, console_log);
 
@@ -817,17 +892,20 @@ test "an event sent by a task of another source is not delivered" {
     try std.testing.expectEqual(@as(usize, 0), events.taskIds.items.len);
 
     // The queue's own task does deliver.
-    const ownTaskId = try queue.addTask(io, allocator, console_log, "concurrency-event-task", try json(allocator, "{\"name\":\"own\"}"), null, null);
-    _ = try queue.awaitTask(io, allocator, timers, console_log, ownTaskId);
+    var own_data = try json(allocator, "{\"name\":\"own\"}");
+    defer own_data.deinit();
+    const ownTaskId = try queue.addTask(io, allocator, console_log, "concurrency-event-task", own_data.value, null, null);
+    defer allocator.free(ownTaskId);
+    if (try queue.awaitTask(io, allocator, timers, console_log, ownTaskId)) |awaited| {
+        awaited.deinit();
+    }
     try std.testing.expectEqual(@as(usize, 1), events.taskIds.items.len);
     try std.testing.expectEqualStrings(ownTaskId, events.taskIds.items[0]);
 }
 
 test "a task with no registered handler fails with the worker's message" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     const timers = timer_list.interface();
@@ -842,12 +920,13 @@ test "a task with no registered handler fails with the worker's message" {
     }
 
     var results: ResultRecorder = .empty;
+    defer results.deinit(allocator);
     _ = try queue.onTaskComplete(allocator, .{ .context = &results, .function = ResultRecorder.record });
 
     // The pool's task types do not include this one, which is what a task queued for a feature that is not
     // wired up looks like. It must be reported as a failed task, not swallowed, with the worker's message for a task type it has no
     // handler for.
-    _ = try queue.addTask(io, allocator, console_log, "concurrency-no-such-handler", .null, null, null);
+    allocator.free(try queue.addTask(io, allocator, console_log, "concurrency-no-such-handler", .null, null, null));
     try queue.awaitAllTasks(io, allocator, timers, console_log);
 
     try std.testing.expectEqual(@as(usize, 1), results.statuses.items.len);
@@ -857,9 +936,7 @@ test "a task with no registered handler fails with the worker's message" {
 
 test "shutdown while a task is running resolves a waiter and the task still finishes" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     const timers = timer_list.interface();
@@ -877,15 +954,21 @@ test "shutdown while a task is running resolves a waiter and the task still fini
     }
 
     var results: ResultRecorder = .empty;
+    defer results.deinit(allocator);
     _ = try queue.onTaskComplete(allocator, .{ .context = &results, .function = ResultRecorder.record });
     // Every result the pool gives, whichever queue it is for, to see the busy task finish.
     var all_results: ResultRecorder = .empty;
+    defer all_results.deinit(allocator);
     _ = try backend.queueBackend().onTaskComplete(allocator, .{ .context = &all_results, .function = ResultRecorder.record });
-    _ = try queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"busy\",\"hold\":true}"), null, null);
+    var busy_data = try json(allocator, "{\"name\":\"busy\",\"hold\":true}");
+    defer busy_data.deinit();
+    allocator.free(try queue.addTask(io, allocator, console_log, "concurrency-task", busy_data.value, null, null));
 
     // The queue is shut down by the completion of the other queue's task, while awaitAllTasks waits, which then returns.
     _ = try other_queue.onTaskComplete(allocator, .{ .context = queue, .function = shutDownOnComplete });
-    _ = try other_queue.addTask(io, allocator, console_log, "concurrency-task", try json(allocator, "{\"name\":\"other\"}"), null, null);
+    var other_data = try json(allocator, "{\"name\":\"other\"}");
+    defer other_data.deinit();
+    allocator.free(try other_queue.addTask(io, allocator, console_log, "concurrency-task", other_data.value, null, null));
     try queue.awaitAllTasks(io, allocator, timers, console_log);
     backend.queueBackend().cancelTasks(io, allocator, console_log, release_source);
     // Waits for the busy task to finish, so its result has arrived before the recorders are read.

@@ -14,17 +14,19 @@ const errors = utils.errors;
 //
 // The environment variable the config file's directory override is named by, such as MY_APP_CONFIG_DIR.
 //
-pub fn variableName(arena: std.mem.Allocator, names: platform_lib.AppNames) ![]const u8 {
-    return platform_lib.variableName(arena, names, "_CONFIG_DIR");
+pub fn variableName(allocator: std.mem.Allocator, names: platform_lib.AppNames) ![]const u8 {
+    return platform_lib.variableName(allocator, names, "_CONFIG_DIR");
 }
 
 //
 // The path of the running app's config file, from its names, its data directory and the process environment.
 //
-pub fn appConfigPath(arena: std.mem.Allocator, names: platform_lib.AppNames, data_dir: []const u8) ![]const u8 {
+pub fn appConfigPath(allocator: std.mem.Allocator, names: platform_lib.AppNames, data_dir: []const u8) ![]const u8 {
     std.debug.assert(names.name.len > 0);
     std.debug.assert(names.title.len > 0);
-    return config_path.path(arena, platform_lib.currentPlatform(), names, try variables(arena, names), data_dir);
+    const vars = try variables(allocator, names);
+    defer freeVariables(allocator, vars);
+    return config_path.path(allocator, platform_lib.currentPlatform(), names, vars, data_dir);
 }
 
 //
@@ -32,7 +34,7 @@ pub fn appConfigPath(arena: std.mem.Allocator, names: platform_lib.AppNames, dat
 // when the app's names are missing.
 //
 pub fn desktopConfigPath(
-    arena: std.mem.Allocator,
+    allocator: std.mem.Allocator,
     platform: platform_lib.Platform,
     names: ?platform_lib.AppNames,
 ) ![]const u8 {
@@ -44,14 +46,16 @@ pub fn desktopConfigPath(
     };
     std.debug.assert(app_names.name.len > 0);
     std.debug.assert(app_names.title.len > 0);
-    return config_path.path(arena, platform, app_names, try variables(arena, app_names), "");
+    const vars = try variables(allocator, app_names);
+    defer freeVariables(allocator, vars);
+    return config_path.path(allocator, platform, app_names, vars, "");
 }
 
 //
 // The path of the config file for a program with no native app, from the names its build gave the core.
 //
-pub fn desktopAppConfigPath(arena: std.mem.Allocator) ![]const u8 {
-    return desktopConfigPath(arena, platform_lib.currentPlatform(), buildNames());
+pub fn desktopAppConfigPath(allocator: std.mem.Allocator) ![]const u8 {
+    return desktopConfigPath(allocator, platform_lib.currentPlatform(), buildNames());
 }
 
 //
@@ -68,14 +72,39 @@ fn buildNames() ?platform_lib.AppNames {
 }
 
 //
-// The variables the config file's rule reads, from the process environment or the environment the native app gave the core.
+// The variables the config file's rule reads, from the process environment or the environment the native app gave the core. The caller
+// owns every non-null value in the result and frees it with freeVariables, including when this function fails partway through.
 //
-fn variables(arena: std.mem.Allocator, names: platform_lib.AppNames) !config_path.Variables {
-    return .{
-        .config_dir_override = try environment_variable.get(arena, try variableName(arena, names)),
-        .home = try environment_variable.get(arena, "HOME"),
-        .cf_fixed_user_home = try environment_variable.get(arena, "CFFIXED_USER_HOME"),
-        .xdg_config_home = try environment_variable.get(arena, "XDG_CONFIG_HOME"),
-        .app_data = try environment_variable.get(arena, "APPDATA"),
-    };
+fn variables(allocator: std.mem.Allocator, names: platform_lib.AppNames) !config_path.Variables {
+    const name = try variableName(allocator, names);
+    defer allocator.free(name);
+    var vars: config_path.Variables = .{};
+    errdefer freeVariables(allocator, vars);
+    vars.config_dir_override = try environment_variable.get(allocator, name);
+    vars.home = try environment_variable.get(allocator, "HOME");
+    vars.cf_fixed_user_home = try environment_variable.get(allocator, "CFFIXED_USER_HOME");
+    vars.xdg_config_home = try environment_variable.get(allocator, "XDG_CONFIG_HOME");
+    vars.app_data = try environment_variable.get(allocator, "APPDATA");
+    return vars;
+}
+
+//
+// Frees every value variables() allocated. config_path.path() copies the values into its result, so they can be freed once it returns.
+//
+fn freeVariables(allocator: std.mem.Allocator, vars: config_path.Variables) void {
+    if (vars.config_dir_override) |value| {
+        allocator.free(value);
+    }
+    if (vars.home) |value| {
+        allocator.free(value);
+    }
+    if (vars.cf_fixed_user_home) |value| {
+        allocator.free(value);
+    }
+    if (vars.xdg_config_home) |value| {
+        allocator.free(value);
+    }
+    if (vars.app_data) |value| {
+        allocator.free(value);
+    }
 }

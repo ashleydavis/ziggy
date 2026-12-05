@@ -223,7 +223,7 @@ pub const NativeCallInput = struct {
 // leaves out an undefined property.
 //
 pub fn encode(allocator: std.mem.Allocator, message: anytype) ![]u8 {
-    return json.stringify(allocator, message);
+    return std.json.Stringify.valueAlloc(allocator, message, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -236,19 +236,10 @@ pub fn typeOf(message: std.json.Value) ?[]const u8 {
 //
 // Parses the JSON text of a message into the struct of its type, allocated with the allocator.
 //
-pub fn decode(comptime T: type, allocator: std.mem.Allocator, text: []const u8) !T {
-    return std.json.parseFromSliceLeaky(T, allocator, text, .{
+pub fn decode(comptime T: type, allocator: std.mem.Allocator, text: []const u8) !std.json.Parsed(T) {
+    return std.json.parseFromSlice(T, allocator, text, .{
         .ignore_unknown_fields = true,
         .allocate = .alloc_always,
     });
 }
 
-//
-// Parses a message already parsed as a JSON value into the struct of its type, allocated with the allocator.
-//
-pub fn decodeValue(comptime T: type, allocator: std.mem.Allocator, value: std.json.Value) !T {
-    return std.json.parseFromValueLeaky(T, allocator, value, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    });
-}

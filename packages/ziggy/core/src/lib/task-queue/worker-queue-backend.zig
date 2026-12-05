@@ -140,15 +140,14 @@ pub const WorkerQueueBackend = struct {
     }
 
     //
-    // Forgets every registration without freeing it, for registrations made with an allocator that is freed on its own, as a task's
-    // arena is when the task ends.
+    // Frees every registration made during a task, and forgets them, so the backend is ready for the next task.
     //
-    pub fn forgetAll(self: *WorkerQueueBackend) void {
-        self.completionCallbacks = .empty;
-        self.eventCallbacks = .empty;
-        self.anyEventCallbacks = .empty;
-        self.taskAddedCallbacks = .empty;
-        self.tasksCancelledCallbacks = .empty;
+    pub fn forgetAll(self: *WorkerQueueBackend, allocator: std.mem.Allocator) void {
+        releaseList(allocator, &self.completionCallbacks);
+        releaseList(allocator, &self.eventCallbacks);
+        releaseList(allocator, &self.anyEventCallbacks);
+        releaseList(allocator, &self.taskAddedCallbacks);
+        releaseList(allocator, &self.tasksCancelledCallbacks);
     }
 
     //
@@ -159,6 +158,16 @@ pub const WorkerQueueBackend = struct {
             allocator.free(registration.source);
         }
         list.deinit(allocator);
+    }
+
+    //
+    // Frees the source of every registration in the list, and empties it so it can be used again.
+    //
+    fn releaseList(allocator: std.mem.Allocator, list: anytype) void {
+        for (list.items) |registration| {
+            allocator.free(registration.source);
+        }
+        list.clearRetainingCapacity();
     }
 
     //

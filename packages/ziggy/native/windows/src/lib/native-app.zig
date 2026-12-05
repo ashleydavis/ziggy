@@ -1046,10 +1046,8 @@ fn deliverToWebView(native_app: *NativeApp, text: []const u8) void {
 // Does one call of the core's, and sends the core its result when it has one: at once, or, for a dialog or a screenshot, once it is done.
 //
 fn doCall(native_app: *NativeApp, text: []const u8, reply: u64) !void {
-    var arena_state = std.heap.ArenaAllocator.init(std.heap.c_allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const call = try native_message.parse(arena, text);
+    const call = try native_message.parse(std.heap.c_allocator, text);
+    defer native_message.freeCall(std.heap.c_allocator, call);
     switch (call) {
         // The window is closed the same way the user closing it does, once this message has been handled.
         .quit => if (c.PostMessageW(native_app.window, c.WM_CLOSE, 0, 0) == 0) {
@@ -1223,16 +1221,20 @@ fn onControllerCreated(native_app: *NativeApp, controller: *c.ICoreWebView2Contr
     var navigation_token: c.EventRegistrationToken = undefined;
     check("add_NavigationCompleted", created_web_view.lpVtbl.*.add_NavigationCompleted.?(created_web_view, &native_app.main_navigation_completed_handler.interface, &navigation_token));
 
-    var theme_arena_state = std.heap.ArenaAllocator.init(std.heap.c_allocator);
-    defer theme_arena_state.deinit();
-    var theme_call = queryTheme(native_app, theme_arena_state.allocator());
+    var theme_call = queryTheme(native_app, std.heap.c_allocator);
     if (std.mem.eql(u8, theme_call.setting, "system")) {
         // The core takes the system's theme before it answers the next query, which goes to it on the same queue, so the theme
         // applied is the system's.
         followSystemTheme(native_app);
-        theme_call = queryTheme(native_app, theme_arena_state.allocator());
+        std.heap.c_allocator.free(theme_call.setting);
+        std.heap.c_allocator.free(theme_call.theme);
+        std.heap.c_allocator.free(theme_call.background);
+        theme_call = queryTheme(native_app, std.heap.c_allocator);
     }
     applyTheme(native_app, theme_call);
+    std.heap.c_allocator.free(theme_call.setting);
+    std.heap.c_allocator.free(theme_call.theme);
+    std.heap.c_allocator.free(theme_call.background);
 
     // The app supplies the query unread, and the core names none of its parts.
     var query_length: usize = 0;

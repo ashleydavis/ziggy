@@ -32,7 +32,7 @@ Run `bun run setup`. It downloads the WebView2 SDK and installs Microsoft's C++ 
 
 ### Linux, MacOS
 
-If you want to run it on Android or iOS run `bun run setup`. It installs the Android SDK, NDK and JDK, and on a Mac checks Xcode for iOS.
+If you want to run it on Android or iOS run `bun run setup`. It installs the Android SDK, NDK and JDK, and on a Mac checks Xcode for iOS. On every platform it also downloads the WebView2 SDK, which `zig build compile` needs to check the Windows native app.
 
 ## 4. Run it
 
@@ -128,19 +128,32 @@ pub const HelloWorldResponse = struct {
 //
 // Handles the frontend's hello-world message.
 //
-pub fn helloWorldHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: HelloWorldRequest) !HelloWorldResponse {
+pub fn helloWorldHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(HelloWorldRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = try allocator.dupe(u8, text),
+        },
+    };
 
     //
     // Sends the response back to the frontend.
     //
     return .{
-        .greeting = try std.fmt.allocPrint(allocator, "Hello {s}, from Zig on {s}", .{
-            payload.name,
-            @tagName(builtin.os.tag),
-        }),
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, HelloWorldResponse{
+                .greeting = try std.fmt.allocPrint(allocator, "Hello {s}, from Zig on {s}", .{
+                    payload.name,
+                    @tagName(builtin.os.tag),
+                }),
+            }, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 ```

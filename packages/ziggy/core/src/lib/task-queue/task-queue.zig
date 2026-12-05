@@ -30,9 +30,9 @@ const IAwaitTaskResolver = struct {
     // The task the caller waits for.
     taskId: []const u8,
 
-    // The result of the task, allocated with the allocator of the thread that owns the queue, or null when the queue was shut down
-    // or its tasks were cancelled.
-    result: ?ITaskResult,
+    // The result of the task, with the arena that owns it, or null when the queue was shut down or its tasks were cancelled. The
+    // waiter owns it once `awaitTask` returns it and must call its `deinit`.
+    result: ?std.json.Parsed(ITaskResult),
 
     // The error that prevented copying the result, if any.
     copyError: ?anyerror,
@@ -290,6 +290,9 @@ pub const TaskQueue = struct {
         self.awaitAllResolvers.clearRetainingCapacity();
 
         for (self.awaitTaskResolvers.items) |resolver| {
+            if (resolver.result) |*result| {
+                result.deinit();
+            }
             resolver.result = null;
             resolver.resolved = true;
         }
@@ -302,6 +305,7 @@ pub const TaskQueue = struct {
     //
     pub fn addTask(self: *TaskQueue, io: std.Io, allocator: std.mem.Allocator, log: ILog, @"type": []const u8, data: std.json.Value, taskId: ?[]const u8, priority: ?TaskPriority) ![]const u8 {
         const id = if (taskId != null and taskId.?.len > 0) taskId.? else try self.uuidGenerator.generate(allocator, io);
+        std.debug.assert(id.len > 0);
         const backend_id = try self.backend.addTask(allocator, io, log, @"type", data, self.source, id, priority);
         allocator.free(backend_id);
         return id;
@@ -417,7 +421,7 @@ pub const TaskQueue = struct {
     // Returns null when the task ID is not tracked by this queue,
     // or when the queue is shut down / its tasks are cancelled before completion.
     //
-    pub fn awaitTask(self: *TaskQueue, io: std.Io, allocator: std.mem.Allocator, timers: Timers, log: ILog, taskId: []const u8) !?ITaskResult {
+    pub fn awaitTask(self: *TaskQueue, io: std.Io, allocator: std.mem.Allocator, timers: Timers, log: ILog, taskId: []const u8) !?std.json.Parsed(ITaskResult) {
         if (!self.trackedTaskIds.contains(taskId)) {
             return null;
         }
@@ -449,9 +453,9 @@ pub const TaskQueue = struct {
     // Callback errors are caught and logged to prevent breaking the queue.
     //
     fn notifyCompletionCallbacks(self: *TaskQueue, io: std.Io, allocator: std.mem.Allocator, timers: Timers, log: ILog, result: ITaskResult) !void {
-        var scratch = std.heap.ArenaAllocator.init(allocator);
-        defer scratch.deinit();
-        const callbacks = try scratch.allocator().dupe(ICompletionCallbackRegistration, self.completionCallbacks.items);
+        // A callback may register or remove one, so the list is walked from a copy that is freed when the loop ends.
+        const callbacks = try allocator.dupe(ICompletionCallbackRegistration, self.completionCallbacks.items);
+        defer allocator.free(callbacks);
         if (self.trackedTaskIds.fetchRemove(result.taskId)) |removed| {
             allocator.free(removed.key);
         }
@@ -464,7 +468,8 @@ pub const TaskQueue = struct {
         }
 
         // Resolve awaitTask waiters for this task ID.
-        const resultJson = try std.json.Stringify.valueAlloc(scratch.allocator(), result, .{});
+        const resultJson = try std.json.Stringify.valueAlloc(allocator, result, .{});
+        defer allocator.free(resultJson);
         var index: usize = 0;
         while (index < self.awaitTaskResolvers.items.len) {
             const resolver = self.awaitTaskResolvers.items[index];
@@ -472,7 +477,7 @@ pub const TaskQueue = struct {
                 index += 1;
                 continue;
             }
-            if (std.json.parseFromSliceLeaky(ITaskResult, allocator, resultJson, .{ .allocate = .alloc_always })) |copied_result| {
+            if (std.json.parseFromSlice(ITaskResult, allocator, resultJson, .{ .allocate = .alloc_always })) |copied_result| {
                 resolver.result = copied_result;
             }
             else |err| {
@@ -497,18 +502,19 @@ pub const TaskQueue = struct {
     // Callback errors are caught and logged to prevent breaking the queue.
     //
     fn notifyEventCallbacks(self: *TaskQueue, io: std.Io, allocator: std.mem.Allocator, timers: Timers, log: ILog, taskId: []const u8, event: std.json.Value) !void {
-        var scratch = std.heap.ArenaAllocator.init(allocator);
-        defer scratch.deinit();
         const eventType = types.eventTypeOf(event);
 
+        // A callback may register or remove one, so the lists are walked from copies that are freed when the loop ends.
         var callbacks: std.ArrayList(TaskEventCallback) = .empty;
+        defer callbacks.deinit(allocator);
         for (self.eventCallbacks.items) |registration| {
             if (eventType == null or !std.mem.eql(u8, eventType.?, registration.entry.eventType)) {
                 continue;
             }
-            try callbacks.append(scratch.allocator(), registration.entry.callback);
+            try callbacks.append(allocator, registration.entry.callback);
         }
-        const anyCallbacks = try scratch.allocator().dupe(IAnyEventCallbackRegistration, self.anyEventCallbacks.items);
+        const anyCallbacks = try allocator.dupe(IAnyEventCallbackRegistration, self.anyEventCallbacks.items);
+        defer allocator.free(anyCallbacks);
 
         for (callbacks.items) |callback| {
             callback.call(io, allocator, timers, log, .{ .taskId = taskId, .event = event }) catch |err| {

@@ -155,13 +155,11 @@ test "a started program gets this process's environment" {
         defer {
             _ = unsetenv("ZIGGY_NEW_INSTANCE_TEST");
         }
-        // The map start_program reads the environment into lives on the arena, which the caller owns, as a native app's call does.
-        var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const matching = try new_instance.start_program(std.testing.io, arena, "/bin/sh", &.{ "-c", "test \"$ZIGGY_NEW_INSTANCE_TEST\" = given" });
+        // The map start_program reads the environment into lives on the allocator, which the caller owns, as a native app's call does.
+        const allocator = std.testing.allocator;
+        const matching = try new_instance.start_program(std.testing.io, allocator, "/bin/sh", &.{ "-c", "test \"$ZIGGY_NEW_INSTANCE_TEST\" = given" });
         try std.testing.expectEqual(@as(u8, 0), try waitForExit(@intCast(matching)));
-        const seven = try new_instance.start_program(std.testing.io, arena, "/bin/sh", &.{ "-c", "exit 7" });
+        const seven = try new_instance.start_program(std.testing.io, allocator, "/bin/sh", &.{ "-c", "exit 7" });
         try std.testing.expectEqual(@as(u8, 7), try waitForExit(@intCast(seven)));
     }
 }
@@ -188,11 +186,9 @@ test "on Windows the environment map holds PATH and a program starts" {
             }
         }
         try std.testing.expect(found);
-        // The map start_program reads the environment into lives on the arena, which the caller owns, as a native app's call does.
+        // The map start_program reads the environment into lives on the allocator, which the caller owns, as a native app's call does.
         // Given the testing allocator, the map's 318 allocations leaked and the test failed in CI's unit-tests-windows.
-        var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-        defer arena_state.deinit();
-        const id = try new_instance.start_program(std.testing.io, arena_state.allocator(), "C:\\Windows\\System32\\cmd.exe", &.{ "/c", "exit 0" });
+        const id = try new_instance.start_program(std.testing.io, std.testing.allocator, "C:\\Windows\\System32\\cmd.exe", &.{ "/c", "exit 0" });
         try std.testing.expect(id > 0);
     }
 }

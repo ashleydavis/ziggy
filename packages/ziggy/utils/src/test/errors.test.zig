@@ -134,13 +134,14 @@ test "captureError and restoreError move an error between threads" {
     defer replies.deinit();
     const thread = try std.Thread.spawn(.{}, throwOnThread, .{&replies});
     thread.join();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    // The restored error's names are in the arena, so the error is cleared before the arena is freed.
+    const allocator = std.testing.allocator;
+    // The restored error's names are in the allocator, so the error is cleared before the allocator is freed.
     defer errors.clearError();
-    const captured = replies.take(std.testing.io, arena, .none).?;
-    const copy = try std.json.parseFromSliceLeaky(ErrorJson, arena, captured.text, .{});
+    const captured = replies.take(std.testing.io, allocator, .none).?;
+    defer allocator.free(captured.text);
+    var copy_parsed = try std.json.parseFromSlice(ErrorJson, allocator, captured.text, .{});
+    defer copy_parsed.deinit();
+    const copy = copy_parsed.value;
     const record = try std.testing.allocator.create(errors.ErrorRecord);
     defer std.testing.allocator.destroy(record);
     record.* = .{};
@@ -172,24 +173,31 @@ test "lastErrorCauseNames names each cause of the chain, nearest first" {
 }
 
 test "errorToString gives String(error): the name JavaScript gives the error and its message" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
 
     errors.recordError("RangeError", "stdout maxBuffer length exceeded", .{});
-    try std.testing.expectEqualStrings("RangeError: stdout maxBuffer length exceeded", try errors.errorToString(allocator, error.Thrown));
+    try expectErrorToString(allocator, "RangeError: stdout maxBuffer length exceeded", error.Thrown);
 
     try std.testing.expectEqual(error.FatalError, errors.throwFatalError("No database", .{}));
-    try std.testing.expectEqualStrings("FatalError: No database", try errors.errorToString(allocator, error.FatalError));
+    try expectErrorToString(allocator, "FatalError: No database", error.FatalError);
 
     // A WrappedError sets no name, so it is an Error; so is an error without a stack.
     try std.testing.expectEqual(error.Thrown, errors.throwWrappedError("Outer", .{}));
-    try std.testing.expectEqualStrings("Error: Outer: No database", try errors.errorToString(allocator, error.Thrown));
+    try expectErrorToString(allocator, "Error: Outer: No database", error.Thrown);
     try std.testing.expectEqual(error.Thrown, errors.throwStacklessError("stream closed", .{}));
-    try std.testing.expectEqualStrings("Error: stream closed", try errors.errorToString(allocator, error.Thrown));
+    try expectErrorToString(allocator, "Error: stream closed", error.Thrown);
 
     // A runtime error is an Error with the Zig error name as its message, and an empty message leaves the name alone.
-    try std.testing.expectEqualStrings("Error: FileNotFound", try errors.errorToString(allocator, error.FileNotFound));
+    try expectErrorToString(allocator, "Error: FileNotFound", error.FileNotFound);
     errors.recordError("TypeError", "", .{});
-    try std.testing.expectEqualStrings("TypeError", try errors.errorToString(allocator, error.Thrown));
+    try expectErrorToString(allocator, "TypeError", error.Thrown);
+}
+
+//
+// Formats an error and checks it, freeing the formatted text.
+//
+fn expectErrorToString(allocator: std.mem.Allocator, expected: []const u8, err: anyerror) !void {
+    const actual = try errors.errorToString(allocator, err);
+    defer allocator.free(actual);
+    try std.testing.expectEqualStrings(expected, actual);
 }

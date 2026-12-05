@@ -94,9 +94,7 @@ pub const NativeSide = struct {
             };
         }
         if (message.reply_to) |queue| {
-            var arena_state = std.heap.ArenaAllocator.init(allocator);
-            defer arena_state.deinit();
-            const call_id = (native_message.callId(arena_state.allocator(), message.text) catch {
+            const call_id = (native_message.callId(allocator, message.text) catch {
                 std.debug.panic("the core sent the native app a call that is not JSON: {s}", .{message.text});
             }) orelse {
                 std.debug.panic("the core sent the native app a call with a result and no number: {s}", .{message.text});
@@ -163,9 +161,7 @@ pub const NativeSide = struct {
                 continue;
             }
             if (message.reply_to) |queue| {
-                var arena_state = std.heap.ArenaAllocator.init(allocator);
-                defer arena_state.deinit();
-                const call_id = (native_message.callId(arena_state.allocator(), message.text) catch null) orelse {
+                const call_id = (native_message.callId(allocator, message.text) catch null) orelse {
                     std.debug.panic("the core sent the native app a call with a result and no number: {s}", .{message.text});
                 };
                 postShuttingDown(io, allocator, .{
@@ -174,11 +170,10 @@ pub const NativeSide = struct {
                 });
                 continue;
             }
-            var arena_state = std.heap.ArenaAllocator.init(allocator);
-            defer arena_state.deinit();
-            const call = native_message.parse(arena_state.allocator(), message.text) catch {
+            const call = native_message.parse(allocator, message.text) catch {
                 std.debug.panic("the core sent the native app a call it cannot read: {s}", .{message.text});
             };
+            defer native_message.freeCall(allocator, call);
             if (call == .stopped) {
                 return;
             }

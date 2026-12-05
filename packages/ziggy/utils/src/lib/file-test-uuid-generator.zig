@@ -36,6 +36,14 @@ pub const TestUuidGenerator = struct {
     }
 
     //
+    // Frees the paths the generator holds.
+    //
+    pub fn deinit(self: TestUuidGenerator, allocator: std.mem.Allocator) void {
+        allocator.free(self.counterFilePath);
+        allocator.free(self.lockFilePath);
+    }
+
+    //
     // Gets the IUuidGenerator interface for this generator.
     //
     pub fn uuidGenerator(self: *TestUuidGenerator) uuid_generator.IUuidGenerator {
@@ -60,6 +68,7 @@ pub const TestUuidGenerator = struct {
         // A double, so a counter past the integers a double holds exactly keeps counting on.
         var counter: f64 = 0;
         if (cwd.readFileAlloc(io, self.counterFilePath, allocator, .unlimited)) |data| {
+            defer allocator.free(data);
             counter = utils.js_number.parseInt(utils.js_string.trim(data), 10);
 
             // `|| 0`: NaN and -0 are falsy.
@@ -74,6 +83,7 @@ pub const TestUuidGenerator = struct {
         }
         counter += 1;
         var counterText: std.Io.Writer.Allocating = .init(allocator);
+        defer counterText.deinit();
         try utils.js_number.writeNumber(&counterText.writer, counter);
         try cwd.writeFile(io, .{ .sub_path = self.counterFilePath, .data = counterText.written() });
         return generateDeterministicUuid(allocator, counter);

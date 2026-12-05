@@ -2,6 +2,12 @@
 
 What an app has to change to move to each version of Ziggy, newest first. The `/ziggy:upgrade` Claude Code command reads this, along with the release notes. A version with nothing listed needs no change to the app beyond taking the new version.
 
+## v0.0.35
+
+- **Every message and task handler has one signature.** A message handler is `fn (services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome`. It parses its own payload with `ziggy.core.parsePayload`, and returns `.{ .result = .{ .response = text } }`, `.{ .result = .none }`, `.{ .result = .{ .task = ... } }`, `.{ .result = .later }`, or `.{ .invalid_data = text }`. A task handler is `fn (services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8`; it parses its own payload and returns the result as JSON text, or null. `wrapNamed` and `wrapTask` are gone: an app lists its handler functions directly in `.messages` and `.tasks`.
+- **`LogHandler.write` is given the main thread's allocator:** `write(user_data, allocator, worker_id, task_id, message_json)`. A handler of the app's own adds the argument, and builds its line with it instead of the process-wide allocator.
+- **`on_create`, `on_destroy`, `on_task_end` and `on_task_event` are given the main thread's allocator, not an arena freed when they return.** Anything they allocate and keep, they must free themselves, or it is reported as a leak when the main thread ends. `ui_query` still receives the per-message arena, which Ziggy frees after the message.
+
 ## v0.0.32
 
 - **`describe_error` is gone: a handler sets the text of its error response itself, with `fail_with(text)`.** Remove `.describe_error` from `ziggy.core.App` and from `WorkerPoolOptions`. Where the describer gave text for an error, call `services.fail_with("...")` on the handler services or task services just before the line that returns that error. An error thrown with `ziggy.utils.errors.throwError` is sent with the message it was thrown with, so a describer that only returned `errors.errorMessage(err)` needs no replacement. Any other error is sent by its name. `ziggy.core.ErrorDescriber` and `types.ErrorDescriber` are gone.

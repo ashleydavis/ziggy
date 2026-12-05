@@ -24,7 +24,7 @@ pub const app = ziggy.core.App(.{
 
 ## A message handler
 
-A message handler takes the [standard arguments](app-declaration.md#handler-arguments) (the handler services, the timers, the Io and an allocator), then the message's data parsed into a payload type of the handler's own, and returns its result, the message response. This is the template's, in `backend/src/lib/hello-world.zig`:
+A message handler takes the [standard arguments](app-declaration.md#handler-arguments) (the handler services, the timers, the Io, an allocator), then the message, and returns a `ziggy.core.HandlerOutcome`. This is the template's, in `backend/src/lib/hello-world.zig`:
 
 ```zig
 //
@@ -46,84 +46,93 @@ pub const HelloWorldResponse = struct {
 //
 // Handles the frontend's hello-world message: returns a greeting for the name in the message's data, naming the platform the app runs on.
 //
-pub fn helloWorldHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: HelloWorldRequest) !HelloWorldResponse {
-    _ = services;
+pub fn helloWorldHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = timers;
     _ = io;
-
-    // Ziggy turns the result into JSON and sends it back to the frontend.
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(HelloWorldRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = try allocator.dupe(u8, text),
+        },
+    };
+    const greeting = try std.fmt.allocPrint(allocator, "Hello {s}, from Zig on {s}", .{
+        payload.name,
+        @tagName(builtin.os.tag),
+    });
     return .{
-        .greeting = try std.fmt.allocPrint(allocator, "Hello {s}, from Zig on {s}", .{
-            payload.name,
-            @tagName(builtin.os.tag),
-        }),
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, HelloWorldResponse{
+                .greeting = greeting,
+            }, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 ```
 
-- Before the handler runs, Ziggy parses the message's data into the type of its `payload` parameter with `std.json`. The payload can be a struct or any other type `std.json` can parse into, such as `[]const u8` for a bare string.
+- The handler parses the message's data itself, with `ziggy.core.parsePayload`. The payload can be a struct or any other type `std.json` can parse into, such as `[]const u8` for a bare string.
 - Fields of the data that the payload type does not have are ignored. Data that is null is parsed as an empty object when the payload is a struct, so a payload with no fields, or with every field optional or given a default, needs no data.
-- Data that does not fit is refused with `InvalidMessageData` and the handler does not run (see "When a handler fails" below).
-- What the handler returns is turned into the JSON of the message response.
+- Data that does not fit comes back as `.invalid`, and the handler returns its text in `.invalid_data`; Ziggy sends that text as the error response.
+- The response text is allocated with `allocator`. Ziggy frees it after sending the response.
 - Define the payload and result types beside the handler, so the handler is where its data is described.
-
-Allocate what the result holds with `allocator`. Ziggy makes no promise about when it is freed, so anything kept after the handler returns is allocated with an allocator of the app's own.
-
-The handler runs on the backend's main thread on every platform, a thread Ziggy starts apart from the native app's UI thread, which handles every message from the frontend in the order the messages arrived (in dev mode too). It must be quick, because every message after it waits while it runs. Anything slow, such as reading many files, hashing or waiting on the network, is a task instead. A task never touches the state the main thread keeps: see [Threads and state](tasks.md#threads-and-state).
+- The handler runs on the backend's main thread on every platform, a thread Ziggy starts apart from the native app's UI thread, which handles every message from the frontend in the order the messages arrived (in dev mode too). It must be quick, because every message after it waits while it runs. Anything slow, such as reading many files, hashing or waiting on the network, is a task instead. A task never touches the state the main thread keeps: see [Threads and state](tasks.md#threads-and-state).
 
 ## What a handler returns
 
-A handler is one of these forms, where `Payload` is the type the data is parsed into and `Result` the type of the response:
+A message handler always has this shape:
 
 ```zig
-fn (services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: Payload) !Result
-fn (services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: Payload) !ziggy.core.Response(Result)
-fn (services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: Payload, reply: ziggy.core.Reply(Result)) !ziggy.core.Response(Result)
-fn (services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message) !ziggy.core.MessageResult
+fn (services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome
 ```
 
 What it returns decides the message response:
 
-- A `Result`: sent at once as the message response.
-- `void`: there is nothing to send back. A message with an id still gets a successful message response holding null.
-- A `ziggy.core.Response(Result)`, one of:
-  - `.{ .now = value }`: the response, sent at once.
-  - `.{ .task = .{ .task_type = "...", .data = json_text } }`: a task of that type is queued with `data` (JSON text, which `ziggy.json.stringify` makes from any value) as its input. The task's result is the message response. See "A message whose response is a task's result" below.
-  - `.later`: the response is sent afterwards through the handler's `reply` (see "Sending the response later" below). Only a handler that takes a `reply` may return it: any other handler that returns `.later` fails with `MessageNotAnswered`.
-- A `ziggy.core.MessageResult`, from a handler that takes the message unparsed (see "Taking the message unparsed" below).
+- `.{ .result = .{ .response = text } }`: the message response, sent at once. `text` is the JSON of the response, allocated with `allocator`, and Ziggy frees it after sending.
+- `.{ .result = .none }`: there is nothing to send back. A message with an id still gets a successful message response holding null.
+- `.{ .result = .{ .task = .{ .task_type = "...", .data = json_text } } }`: a task of that type is queued with `data` as its input. The task's result is the message response. See "A message whose response is a task's result" below.
+- `.{ .result = .later }`: the response is sent afterwards through the reply (see "Sending the response later" below).
+- `.{ .invalid_data = text }`: the message's data did not fit the handler's payload type, and `text` describes how. It is sent as the error response.
 
 ## Sending the response later
 
-A handler whose response comes from something it starts and does not wait for takes a sixth parameter, `reply: ziggy.core.Reply(Result)`, keeps it and returns `.later`. Here `startLookUp` stands for the app's own code, which keeps the reply and sends the response with it when the look-up ends:
+A handler sends its response later through the `reply` target it is given. It builds the reply handle, keeps it and returns `.{ .result = .later }`. Here `startLookUp` stands for the app's own code, which keeps the reply and sends the response with it when the look-up ends:
 
 ```zig
-pub fn lookUpHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: LookUpRequest, reply: ziggy.core.Reply(LookUpResponse)) !ziggy.core.Response(LookUpResponse) {
+pub fn lookUpHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = services;
     _ = io;
     _ = allocator;
-    try startLookUp(timers, payload.key, reply);
-    return .later;
+    _ = allocator;
+    const handle: ziggy.core.Reply(LookUpResponse) = .{
+        .target = reply.?,
+    };
+    try startLookUp(timers, handle);
+    return .{
+        .result = .later,
+    };
 }
 ```
 
-- The reply is a small value that can be copied and stored anywhere. It sends the response once, from any thread, with `reply.send(io, allocator, value)` or with `reply.fail(io, allocator, text)`, which gives an error response whose text is `text`. The allocator is the calling thread's own and is used only during the call. Either posts the response to the main thread, which sends it.
+- The reply is a small value that can be copied and stored anywhere. It sends the response once, from any thread, with `handle.send(io, allocator, value)` or with `handle.fail(io, allocator, text)`, which gives an error response whose text is `text`. The allocator is the calling thread's own and is used only during the call.
 - A second response is reported as a `core-error` system event naming `MessageAlreadyAnswered`, and is not sent.
 - A message whose reply never sends a response is reported, when the backend shuts down, as a `core-error` system event naming `MessageNotAnswered` and the message's name. The reply must not be used after that.
-- A handler that takes a reply may still return `.now` or `.task` and then must not use the reply. It returns an `Response` of the same `Result` its `Reply` has, or the build fails.
+- A handler that may send later may still return a response at once, and then must not use the reply.
 
 ## Taking the message unparsed
 
-A handler can take the message as Ziggy received it, with `message: ziggy.core.Message` as its payload, and return a `ziggy.core.MessageResult`. Ziggy's test app handles its `ping` message this way, in `apps/ziggy-test-app/backend/src/lib/handlers.zig`, because it echoes data of any kind without parsing it.
+A handler gets the message as Ziggy received it, and can use it without parsing the data, as Ziggy's test app does for its `ping` message in `apps/ziggy-test-app/backend/src/lib/handlers.zig`:
 
 - `message.name` is the message name the frontend sent.
 - `message.data` is the data the frontend sent, as a `std.json.Value`, null when it sent none.
 - `message.id` is the message's id, which the message response carries back to the frontend. It is null for a message sent with `send`.
 
-What it returns:
+A handler that does not parse the data returns its response directly:
 
-- `.{ .response = json_text }`: the JSON text of the message response, allocated with the allocator. It is sent when the message has an id.
-- `.none`: as `void` above.
-- `.{ .task = .{ .task_type = "...", .data = json_text } }`: a task whose result is the message response, as `Response`'s `.task` is. A message sent with `send` has no response, so it is refused with `MessageHasNoId` and nothing is queued.
+- `.{ .result = .{ .response = json_text } }`: the JSON text of the message response, allocated with `allocator`. It is sent when the message has an id.
+- `.{ .result = .none }`: as nothing above.
+- `.{ .result = .{ .task = .{ .task_type = "...", .data = json_text } } }`: a task whose result is the message response. A message sent with `send` has no response, so it is refused with `MessageHasNoId` and nothing is queued.
 
 ## Sending a message from the frontend
 

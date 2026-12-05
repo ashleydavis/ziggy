@@ -98,6 +98,21 @@ pub const ResponseTask = handlers_lib.ResponseTask;
 pub const Reply = handlers_lib.Reply;
 
 //
+// Where a handler that sends its response later posts it: see handlers.zig.
+//
+pub const ReplyTarget = handlers_lib.ReplyTarget;
+
+//
+// What a message handler returns to the main thread: the response, the text of an error for data that did not fit, or neither.
+//
+pub const HandlerOutcome = handlers_lib.HandlerOutcome;
+
+//
+// Parses a message's data into the handler's payload type, or gives the text of the error response for data that did not fit.
+//
+pub const parsePayload = handlers_lib.parsePayload;
+
+//
 // What handlers reach the main thread through: see services.zig.
 //
 pub const HandlerServices = services_lib.HandlerServices;
@@ -144,35 +159,39 @@ pub const Frontend = struct {
     //
     // Sends the successful response to a message.
     //
-    fn sendResponse(self: Frontend, io: std.Io, arena: std.mem.Allocator, id: std.json.Value, data_json: []const u8) !void {
-        self.deliver(io, try json.stringify(arena, .{
+    fn sendResponse(self: Frontend, io: std.Io, message_arena: std.mem.Allocator, id: std.json.Value, data_json: []const u8) !void {
+        var parsed = try std.json.parseFromSlice(std.json.Value, message_arena, data_json, .{});
+        defer parsed.deinit();
+        self.deliver(io, try std.json.Stringify.valueAlloc(message_arena, .{ //todo: Unecesary parse and subsequent stringify.
             .id = id,
             .ok = true,
-            .data = json.Raw{
-                .text = data_json,
-            },
-        }));
+            .data = parsed.value,
+        }, .{ .emit_null_optional_fields = false }));
     }
 
     //
     // Sends a message an error response, or, when there is nothing to respond to, a core-error event.
     //
-    fn reportError(self: Frontend, io: std.Io, arena: std.mem.Allocator, id: ?std.json.Value, error_name: []const u8) void {
+    fn reportError(self: Frontend, io: std.Io, allocator: std.mem.Allocator, id: ?std.json.Value, error_name: []const u8) void {
         if (id) |id_value| {
-            self.deliver(io, json.stringify(arena, .{
+            const message = std.json.Stringify.valueAlloc(allocator, .{
                 .id = id_value,
                 .ok = false,
                 .@"error" = error_name,
-            }) catch @panic("out of memory building an error message"));
+            }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory building an error message");
+            defer allocator.free(message);
+            self.deliver(io, message);
             return;
         }
-        self.deliver(io, json.stringify(arena, .{
+        const message = std.json.Stringify.valueAlloc(allocator, .{
             .kind = "system",
             .name = "core-error",
             .data = .{
                 .@"error" = error_name,
             },
-        }) catch @panic("out of memory building an error message"));
+        }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory building an error message");
+        defer allocator.free(message);
+        self.deliver(io, message);
     }
 
     //
@@ -224,7 +243,7 @@ const LaterReplies = struct {
     // Records a message whose handler takes a Reply, before the handler runs, and returns the serial its Reply carries.
     //
     fn open(self: *LaterReplies, allocator: std.mem.Allocator, message: Message) !u64 {
-        const id_json: ?[]u8 = if (message.id) |id| try json.stringify(allocator, id) else null;
+        const id_json: ?[]u8 = if (message.id) |id| try std.json.Stringify.valueAlloc(allocator, id, .{ .emit_null_optional_fields = false }) else null;
         errdefer if (id_json) |text| allocator.free(text);
         const name = try allocator.dupe(u8, message.name);
         errdefer allocator.free(name);
@@ -259,7 +278,16 @@ const LaterReplies = struct {
         };
         defer free(allocator, entry.value);
         const later = entry.value;
-        const id: ?std.json.Value = if (later.id_json) |text| std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch @panic("out of memory sending a response") else null;
+        var id_parsed: ?std.json.Parsed(std.json.Value) = null;
+        defer {
+            if (id_parsed) |*id_parsed_value| {
+                id_parsed_value.deinit();
+            }
+        }
+        if (later.id_json) |text| {
+            id_parsed = std.json.parseFromSlice(std.json.Value, arena, text, .{}) catch @panic("out of memory sending a response");
+        }
+        const id: ?std.json.Value = if (id_parsed) |id_parsed_value| id_parsed_value.value else null;
         if (json.getString(parsed, "error")) |text| {
             frontend.reportError(io, arena, id, text);
             return;
@@ -268,7 +296,7 @@ const LaterReplies = struct {
             return;
         };
         const data = parsed.object.get("data") orelse .null;
-        frontend.sendResponse(io, arena, id_value, json.stringify(arena, data) catch @panic("out of memory sending a response")) catch @panic("out of memory sending a response");
+        frontend.sendResponse(io, arena, id_value, std.json.Stringify.valueAlloc(arena, data, .{ .emit_null_optional_fields = false }) catch @panic("out of memory sending a response")) catch @panic("out of memory sending a response");
     }
 
     //
@@ -278,10 +306,9 @@ const LaterReplies = struct {
     fn reportWithoutResponse(self: *LaterReplies, io: std.Io, allocator: std.mem.Allocator, frontend: Frontend) void {
         var iterator = self.entries.valueIterator();
         while (iterator.next()) |later| {
-            var arena_state = std.heap.ArenaAllocator.init(allocator);
-            defer arena_state.deinit();
-            const arena = arena_state.allocator();
-            frontend.reportError(io, arena, null, std.fmt.allocPrint(arena, "MessageNotAnswered: {s}", .{later.name}) catch @panic("out of memory reporting a message with no response"));
+            const message = std.fmt.allocPrint(allocator, "MessageNotAnswered: {s}", .{later.name}) catch @panic("out of memory reporting a message with no response");
+            defer allocator.free(message);
+            frontend.reportError(io, allocator, null, message);
             free(allocator, later.*);
         }
         self.entries.clearRetainingCapacity();
@@ -403,10 +430,10 @@ const MainServices = struct {
     //
     fn cancelTasks(ptr: *anyopaque, io: std.Io, allocator: std.mem.Allocator, source: []const u8) void {
         const self: *MainServices = @ptrCast(@alignCast(ptr));
-        const message = json.stringify(allocator, .{
+        const message = std.json.Stringify.valueAlloc(allocator, .{
             .type = "cancel-tasks",
             .source = source,
-        }) catch @panic("out of memory cancelling tasks");
+        }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory cancelling tasks");
         defer allocator.free(message);
         self.queue.post(io, from_core, message) catch @panic("out of memory cancelling tasks");
     }
@@ -443,13 +470,13 @@ const MainServices = struct {
         const self: *MainServices = @ptrCast(@alignCast(ptr));
         if (self.menu_targets.get(action)) |target| {
             if (target == .action) {
-                const event = try json.stringify(allocator, .{
+                const event = try std.json.Stringify.valueAlloc(allocator, .{
                     .kind = "system",
                     .name = "action",
                     .data = .{
                         .action = action,
                     },
-                });
+                }, .{ .emit_null_optional_fields = false });
                 defer allocator.free(event);
                 self.frontend.deliver(io, event);
                 return;
@@ -496,13 +523,16 @@ const MainServices = struct {
             .queue = &replies,
             .call_id = 0,
         });
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const reply = replies.take(io, arena, .none) orelse {
+        const reply = replies.take(io, allocator, .none) orelse {
             @panic("the queue of a new window's result closed");
         };
-        const response = try worker_messages.decode(worker_messages.INativeAppResponseMessage, arena, reply.text);
+        defer allocator.free(reply.text);
+        const response_parsed = try std.json.parseFromSlice(worker_messages.INativeAppResponseMessage, allocator, reply.text, .{
+            .ignore_unknown_fields = true,
+            .allocate = .alloc_always,
+        });
+        defer response_parsed.deinit();
+        const response = response_parsed.value;
         if (response.@"error") |reason| {
             return utils.errors.throwError("A new window could not start: {s}", .{reason});
         }
@@ -618,16 +648,18 @@ const AddTaskMessage = struct {
 // as a core-error event, because the handler that added it has returned.
 //
 fn addTaskLater(io: std.Io, allocator: std.mem.Allocator, arena: std.mem.Allocator, log: logging.ILog, frontend: Frontend, pool: *worker_pool.WorkerPool, parsed: std.json.Value) void {
-    const added = worker_messages.decodeValue(struct {
+    var added_parsed = std.json.parseFromValue(struct {
         taskId: []const u8,
         taskType: []const u8,
         source: []const u8,
         data: std.json.Value = .null,
         priority: task_runner.TaskPriority,
-    }, arena, parsed) catch |err| {
+    }, arena, parsed, .{ .ignore_unknown_fields = true, .allocate = .alloc_always }) catch |err| {
         std.debug.panic("the main thread could not read a task a handler added ({s})", .{@errorName(err)});
     };
-    const data_json = json.stringify(arena, added.data) catch @panic("out of memory adding a task");
+    defer added_parsed.deinit();
+    const added = added_parsed.value;
+    const data_json = std.json.Stringify.valueAlloc(arena, added.data, .{ .emit_null_optional_fields = false }) catch @panic("out of memory adding a task");
     pool.addTask(io, allocator, log, added.taskId, added.taskType, added.source, data_json, added.priority, null) catch |err| {
         frontend.reportError(io, arena, null, @errorName(err));
     };
@@ -640,14 +672,12 @@ fn addTaskLater(io: std.Io, allocator: std.mem.Allocator, arena: std.mem.Allocat
 fn tellApp(pool: *worker_pool.WorkerPool, app: RegisteredApp, services: services_lib.HandlerServices, timers: timers_lib.Timers, io: std.Io, allocator: std.mem.Allocator) void {
     while (pool.takeNotice()) |notice| {
         defer notice.deinit(allocator);
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
         switch (notice) {
             .task_end => |end| if (app.on_task_end) |on_task_end| {
-                on_task_end(services, timers, io, arena_state.allocator(), end);
+                on_task_end(services, timers, io, allocator, end);
             },
             .task_event => |sent| if (app.on_task_event) |on_task_event| {
-                on_task_event(services, timers, io, arena_state.allocator(), sent);
+                on_task_event(services, timers, io, allocator, sent);
             },
         }
     }
@@ -676,36 +706,40 @@ const NativeCalls = struct {
     //
     fn handle(user_data: ?*anyopaque, io: std.Io, allocator: std.mem.Allocator, worker: *worker_lib.Worker, request_json: []const u8) void {
         const self: *NativeCalls = @ptrCast(@alignCast(user_data.?));
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const request = worker_messages.decode(worker_messages.INativeAppRequestMessage, arena, request_json) catch |err| {
+        // This request's decoded fields, the call it becomes and the response posted back live here, and are freed when the
+        // request has been handled.
+        var native_call_arena_state = std.heap.ArenaAllocator.init(allocator);
+        defer native_call_arena_state.deinit();
+        const native_call_arena = native_call_arena_state.allocator();
+        var request_parsed = worker_messages.decode(worker_messages.INativeAppRequestMessage, native_call_arena, request_json) catch |err| {
             std.debug.panic("could not read a native app request ({s}): {s}", .{ @errorName(err), request_json });
         };
-        const handled = self.respondHere(allocator, arena, request) catch |err| worker_lib.NativeResponse{
+        defer request_parsed.deinit();
+        const request = request_parsed.value;
+        const handled = self.respondHere(allocator, native_call_arena, request) catch |err| worker_lib.NativeResponse{
             .failure = types.failureText(null, err),
         };
         const outcome = handled orelse {
-            const call = callOf(arena, request) catch |err| {
+            const call = callOf(native_call_arena, request) catch |err| {
                 std.debug.panic("could not read a native app request ({s}): {s}", .{ @errorName(err), request_json });
             };
-            self.frontend.native.call(io, arena, call, .{
+            self.frontend.native.call(io, native_call_arena, call, .{
                 .queue = &worker.queue,
                 .call_id = request.requestId,
             }) catch @panic("out of memory calling the native app");
             return;
         };
         const response = switch (outcome) {
-            .result => |text| json.stringify(arena, .{
+            .result => |text| std.json.Stringify.valueAlloc(native_call_arena, .{
                 .type = "native-app-response",
                 .requestId = request.requestId,
                 .result = text,
-            }),
-            .failure => |text| json.stringify(arena, .{
+            }, .{ .emit_null_optional_fields = false }),
+            .failure => |text| std.json.Stringify.valueAlloc(native_call_arena, .{
                 .type = "native-app-response",
                 .requestId = request.requestId,
                 .@"error" = text,
-            }),
+            }, .{ .emit_null_optional_fields = false }),
         } catch @panic("out of memory sending a native app response");
         worker.postMessage(io, response) catch @panic("out of memory sending a native app response");
     }
@@ -749,21 +783,25 @@ const NativeCalls = struct {
 fn callOf(arena: std.mem.Allocator, request: worker_messages.INativeAppRequestMessage) !native_message.Call {
     const Function = worker_messages.NativeAppFunction;
     if (std.mem.eql(u8, request.function, Function.pick_paths)) {
-        const input = try worker_messages.decodeValue(worker_messages.PickPathsInput, arena, request.input);
+        var input_parsed = try std.json.parseFromValue(worker_messages.PickPathsInput, arena, request.input, .{ .ignore_unknown_fields = true, .allocate = .alloc_always });
+        defer input_parsed.deinit();
+        const input = input_parsed.value;
         return .{
             .pick_paths = .{
                 .kind = input.kind,
-                .title = input.title,
-                .initial_name = input.initialName,
+                .title = if (input.title) |title| try arena.dupe(u8, title) else null,
+                .initial_name = if (input.initialName) |initial_name| try arena.dupe(u8, initial_name) else null,
             },
         };
     }
     if (std.mem.eql(u8, request.function, Function.native_call)) {
-        const input = try worker_messages.decodeValue(worker_messages.NativeCallInput, arena, request.input);
+        var input_parsed = try std.json.parseFromValue(worker_messages.NativeCallInput, arena, request.input, .{ .ignore_unknown_fields = true, .allocate = .alloc_always });
+        defer input_parsed.deinit();
+        const input = input_parsed.value;
         return .{
             .native_call = .{
-                .method = input.method,
-                .request = input.request,
+                .method = try arena.dupe(u8, input.method),
+                .request = try arena.dupe(u8, input.request),
             },
         };
     }
@@ -795,12 +833,11 @@ pub fn start(allocator: std.mem.Allocator, queue: *MessageQueue, native_queue: *
     var threaded = ownIo(allocator);
     defer threaded.deinit();
     const io = threaded.io();
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
     // The native app's strings are valid only during this call, so they are the first message in the main thread's queue, which it
     // takes copies of with its own allocator. The main thread is given the configuration with no strings.
-    try queue.post(io, from_core, try startJson(arena, config));
+    const start_message = try startJson(allocator, config);
+    defer allocator.free(start_message);
+    try queue.post(io, from_core, start_message);
     var given = config;
     given.app_url_prefix = "";
     given.data_dir = "";
@@ -816,12 +853,15 @@ pub fn start(allocator: std.mem.Allocator, queue: *MessageQueue, native_queue: *
         .config = given,
         .app = app,
     }});
-    const report = started.take(io, arena, .none) orelse {
+    const report = started.take(io, allocator, .none) orelse {
         @panic("the main thread's start queue closed");
     };
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, report.text, .{}) catch {
+    defer allocator.free(report.text);
+    const parsed_result = std.json.parseFromSlice(std.json.Value, allocator, report.text, .{}) catch {
         std.debug.panic("the main thread reported its start with text that is not JSON: {s}", .{report.text});
     };
+    defer parsed_result.deinit();
+    const parsed = parsed_result.value;
     if (json.getInteger(parsed, "error")) |error_number| {
         // The main thread has released what it made and is ending.
         thread.join();
@@ -865,16 +905,16 @@ pub fn sendMessage(allocator: std.mem.Allocator, queue: *MessageQueue, message: 
 pub fn filesDropped(allocator: std.mem.Allocator, queue: *MessageQueue, paths_json: []const u8) !void {
     var threaded = ownIo(allocator);
     defer threaded.deinit();
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const files_json = try dropped_files.check(arena, threaded.io(), paths_json);
-    try queue.post(threaded.io(), from_core, try json.stringify(arena, .{
+    const files_json = try dropped_files.check(allocator, threaded.io(), paths_json);
+    defer allocator.free(files_json);
+    const message = try json.stringify(allocator, .{
         .type = "files-dropped",
         .files = json.Raw{
             .text = files_json,
         },
-    }));
+    });
+    defer allocator.free(message);
+    try queue.post(threaded.io(), from_core, message);
 }
 
 //
@@ -889,12 +929,13 @@ pub fn uiQuery(allocator: std.mem.Allocator, queue: *MessageQueue) ![:0]u8 {
     var replies = MessageQueue.init();
     defer replies.deinit();
     try queue.postReplyTo(call_io, from_core, "{\"type\":\"ui-query\"}", &replies);
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const reply = replies.take(call_io, arena_state.allocator(), .none) orelse {
+    const reply = replies.take(call_io, allocator, .none) orelse {
         @panic("the reply queue of ui-query closed");
     };
-    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena_state.allocator(), reply.text, .{});
+    defer allocator.free(reply.text);
+    const parsed_result = try std.json.parseFromSlice(std.json.Value, allocator, reply.text, .{});
+    defer parsed_result.deinit();
+    const parsed = parsed_result.value;
     if (json.getString(parsed, "error")) |reason| {
         std.debug.print("the app's ui_query failed: {s}\n", .{reason});
         return error.UiQueryFailed;
@@ -913,11 +954,10 @@ pub fn theme(allocator: std.mem.Allocator, queue: *MessageQueue) ![:0]u8 {
     var replies = MessageQueue.init();
     defer replies.deinit();
     try queue.postReplyTo(call_io, from_core, "{\"type\":\"theme\"}", &replies);
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const reply = replies.take(call_io, arena_state.allocator(), .none) orelse {
+    const reply = replies.take(call_io, allocator, .none) orelse {
         @panic("the reply queue of theme closed");
     };
+    defer allocator.free(reply.text);
     return try allocator.dupeZ(u8, reply.text);
 }
 
@@ -960,14 +1000,17 @@ const StartMessage = struct {
 // arena.
 //
 fn startJson(arena: std.mem.Allocator, config: ZiggyConfig) ![]u8 {
-    const environment: ?std.json.Value = if (utils.process_env.getEnvironMap()) |map| try worker_lib.environmentJson(arena, map) else null;
-    return try json.stringify(arena, StartMessage{
+    var environment: ?std.json.Value = if (utils.process_env.getEnvironMap()) |map| try worker_lib.environmentJson(arena, map) else null;
+    defer if (environment) |*value| value.object.deinit(arena);
+    const arguments = try types.configArguments(arena, config);
+    defer if (arguments.len > 0) arena.free(arguments);
+    return try std.json.Stringify.valueAlloc(arena, StartMessage{
         .appUrlPrefix = std.mem.span(config.app_url_prefix),
-        .arguments = try types.configArguments(arena, config),
+        .arguments = arguments,
         .dataDir = std.mem.span(config.data_dir),
         .remoteControl = if (config.remote_control) |address| std.mem.span(address) else null,
         .environment = environment,
-    });
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -986,15 +1029,17 @@ fn reportStartFailure(main_start: *MainStart, io: std.Io, err: anyerror) void {
 // main thread.
 //
 fn startFileLog(allocator: std.mem.Allocator, name: []const u8, title: []const u8, version: ?[]const u8, data_dir: []const u8, io: std.Io) !*logging.file_log.FileLog {
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const variable = try config_state.platform.variableName(arena, .{ .name = name, .title = name }, "_LOG_DIR");
-    const logs_parent = (try environment_variable.get(arena, variable)) orelse data_dir;
+    const variable = try config_state.platform.variableName(allocator, .{ .name = name, .title = name }, "_LOG_DIR");
+    defer allocator.free(variable);
+    const logs_variable_value = try environment_variable.get(allocator, variable);
+    defer if (logs_variable_value) |value| allocator.free(value);
+    const logs_parent = logs_variable_value orelse data_dir;
+    const logs_dir = try std.fs.path.join(allocator, &.{ logs_parent, "logs" });
+    defer allocator.free(logs_dir);
     return try logging.file_log.FileLog.start(allocator, io, .{
         .file_prefix = name,
         .title = title,
-        .logs_dir = try std.fs.path.join(arena, &.{ logs_parent, "logs" }),
+        .logs_dir = logs_dir,
         .command = null,
         .version = version,
         .header_lines = &.{},
@@ -1037,20 +1082,23 @@ fn mainThread(given: MainStart) void {
     var threaded = ownIo(allocator);
     defer threaded.deinit();
     const io = threaded.io();
-    // The main thread's copies of the native app's strings, from the start message, kept until it ends.
-    var start_arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer start_arena_state.deinit();
-    const start_arena = start_arena_state.allocator();
-    const start_message = queue.take(io, start_arena, .none) orelse {
+    // The main thread's arena: what is allocated here lives as long as the thread and is freed when it ends. It holds the start
+    // message, its parsed values and the configuration strings the app points at.
+    var main_thread_arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer main_thread_arena_state.deinit();
+    const main_thread_arena = main_thread_arena_state.allocator();
+    const start_message = queue.take(io, main_thread_arena, .none) orelse {
         @panic("the main thread's queue closed before it was sent its start");
     };
-    const start_data = std.json.parseFromSliceLeaky(StartMessage, start_arena, start_message.text, .{}) catch |err| {
+    var start_parsed = std.json.parseFromSlice(StartMessage, main_thread_arena, start_message.text, .{}) catch |err| {
         std.debug.panic("the main thread could not read its start message ({s}): {s}", .{ @errorName(err), start_message.text });
     };
+    defer start_parsed.deinit();
+    const start_data = start_parsed.value;
     var config = main_start.config;
-    config.app_url_prefix = (start_arena.dupeZ(u8, start_data.appUrlPrefix) catch @panic("out of memory starting the main thread")).ptr;
-    config.data_dir = (start_arena.dupeZ(u8, start_data.dataDir) catch @panic("out of memory starting the main thread")).ptr;
-    config.remote_control = if (start_data.remoteControl) |address| (start_arena.dupeZ(u8, address) catch @panic("out of memory starting the main thread")).ptr else null;
+    config.app_url_prefix = (main_thread_arena.dupeZ(u8, start_data.appUrlPrefix) catch @panic("out of memory starting the main thread")).ptr;
+    config.data_dir = (main_thread_arena.dupeZ(u8, start_data.dataDir) catch @panic("out of memory starting the main thread")).ptr;
+    config.remote_control = if (start_data.remoteControl) |address| (main_thread_arena.dupeZ(u8, address) catch @panic("out of memory starting the main thread")).ptr else null;
     // The native app's argument strings were valid only while it created the core, so the main thread keeps the start message's copies
     // (given to the app's on_create) and its configuration points at none.
     config.arg_count = 0;
@@ -1107,21 +1155,21 @@ fn mainThread(given: MainStart) void {
     main_services.console_log.on_log = app.on_log;
     if (app.name) |name| {
         const app_names: config_state.platform.AppNames = .{ .name = name, .title = app.title orelse name };
-        main_services.config_path = config_path.appConfigPath(start_arena, app_names, std.mem.span(config.data_dir)) catch |err| {
+        main_services.config_path = config_path.appConfigPath(main_thread_arena, app_names, std.mem.span(config.data_dir)) catch |err| {
             if (file_log) |logger| {
                 logger.stop(allocator, io);
             }
             reportStartFailure(&main_start, io, err);
             return;
         };
-        main_services.state_path = state_path.appStatePath(start_arena, app_names, std.mem.span(config.data_dir)) catch |err| {
+        main_services.state_path = state_path.appStatePath(main_thread_arena, app_names, std.mem.span(config.data_dir)) catch |err| {
             if (file_log) |logger| {
                 logger.stop(allocator, io);
             }
             reportStartFailure(&main_start, io, err);
             return;
         };
-        logFileProblems(start_arena, io, main_services.log, main_services.config_path.?, main_services.state_path.?) catch |err| {
+        logFileProblems(main_thread_arena, io, main_services.log, main_services.config_path.?, main_services.state_path.?) catch |err| {
             if (file_log) |logger| {
                 logger.stop(allocator, io);
             }
@@ -1139,6 +1187,7 @@ fn mainThread(given: MainStart) void {
     pool = worker_pool.WorkerPool.init(queue, .{
         .max_workers = @max(config.worker_threads, 1),
         .tasks = app.tasks,
+        .on_worker_end = app.on_worker_end,
         .worker_options = .{
             .workerId = 0,
             .sessionId = session_id,
@@ -1166,7 +1215,7 @@ fn mainThread(given: MainStart) void {
     // The run's theme, set inside the start block before on_create and read only once the block has succeeded.
     var theme_state: theme_lib.ThemeState = undefined;
     const start_failure: ?anyerror = failed: {
-        const taken_theme = theme_lib.takeArgument(start_arena, start_data.arguments) catch |err| {
+        const taken_theme = theme_lib.takeArgument(main_thread_arena, start_data.arguments) catch |err| {
             break :failed err;
         };
         const system_theme: theme_lib.Theme = switch (config.system_theme) {
@@ -1178,7 +1227,7 @@ fn mainThread(given: MainStart) void {
         // variable is read through environment_variable, which falls back to the process's own environment: a native app gives
         // the main thread none, so a window started with no theme option (only ZIGGY_THEME, which it inherits) took the setting
         // system and read the system theme, waiting 25 seconds on a bus whose portal never starts.
-        const environment_text = environment_variable.get(start_arena, theme_lib.environment_variable) catch |err| {
+        const environment_text = environment_variable.get(main_thread_arena, theme_lib.environment_variable) catch |err| {
             break :failed err;
         };
         const environment_setting = theme_lib.environmentSetting(environment_text) catch |err| {
@@ -1187,8 +1236,8 @@ fn mainThread(given: MainStart) void {
         const given_setting: ?theme_lib.Setting = taken_theme.setting orelse environment_setting;
         var setting: theme_lib.Setting = given_setting orelse .system;
         if (main_services.config_path) |theme_config_path| {
-            const stored = config_state.config.get(?[]const u8, start_arena, io, theme_config_path, "theme") catch |err| blk: {
-                main_services.log.err(std.fmt.allocPrint(start_arena, "The config file's theme could not be read ({s}), so the theme setting is system.", .{@errorName(err)}) catch @panic("out of memory logging the theme"));
+            const stored = config_state.config.get(?[]const u8, main_thread_arena, io, theme_config_path, "theme") catch |err| blk: {
+                main_services.log.err(std.fmt.allocPrint(main_thread_arena, "The config file's theme could not be read ({s}), so the theme setting is system.", .{@errorName(err)}) catch @panic("out of memory logging the theme"));
                 break :blk null;
             };
             if (stored) |value| {
@@ -1197,7 +1246,7 @@ fn mainThread(given: MainStart) void {
                         setting = parsed;
                     }
                 } else |_| {
-                    main_services.log.err(std.fmt.allocPrint(start_arena, "The config file's theme \"{s}\" is not light, dark or system, so the theme setting is system.", .{value}) catch @panic("out of memory logging the theme"));
+                    main_services.log.err(std.fmt.allocPrint(main_thread_arena, "The config file's theme \"{s}\" is not light, dark or system, so the theme setting is system.", .{value}) catch @panic("out of memory logging the theme"));
                 }
             }
         }
@@ -1211,9 +1260,7 @@ fn mainThread(given: MainStart) void {
             };
         }
         if (app.on_create) |on_create| {
-            var arena_state = std.heap.ArenaAllocator.init(allocator);
-            defer arena_state.deinit();
-            on_create(services, timers, io, arena_state.allocator(), taken_theme.remaining) catch |err| {
+            on_create(services, timers, io, allocator, taken_theme.remaining) catch |err| {
                 break :failed err;
             };
         }
@@ -1242,17 +1289,19 @@ fn mainThread(given: MainStart) void {
                     }
                 },
                 from_core => {
-                    var arena_state = std.heap.ArenaAllocator.init(allocator);
-                    defer arena_state.deinit();
-                    const arena = arena_state.allocator();
-                    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, message.text, .{}) catch {
+                    var message_arena_state = std.heap.ArenaAllocator.init(allocator);
+                    defer message_arena_state.deinit();
+                    const message_arena = message_arena_state.allocator();
+                    var parsed_result = std.json.parseFromSlice(std.json.Value, message_arena, message.text, .{}) catch {
                         std.debug.panic("the core sent the main thread a message that is not JSON: {s}", .{message.text});
                     };
+                    defer parsed_result.deinit();
+                    const parsed = parsed_result.value;
                     const message_type = json.getString(parsed, "type") orelse "";
                     if (std.mem.eql(u8, message_type, "stop")) {
                         stopping = true;
                         if (app.on_destroy) |on_destroy| {
-                            on_destroy(services, timers, io, arena, .before_tasks_stop);
+                            on_destroy(services, timers, io, allocator, .before_tasks_stop);
                         }
                         timer_list.clearAll();
                         pool.shutdown(io, allocator, timers, services.log, .{
@@ -1263,7 +1312,7 @@ fn mainThread(given: MainStart) void {
                         tests.refuseWhileStopping(io, allocator);
                         tests.stop(io, allocator, queue);
                         if (app.on_destroy) |on_destroy| {
-                            on_destroy(services, timers, io, arena, .after_tasks_stopped);
+                            on_destroy(services, timers, io, allocator, .after_tasks_stopped);
                         }
                         // Stopped once every task has ended and the app has made its last call, so every line is written before the
                         // footer.
@@ -1271,40 +1320,34 @@ fn mainThread(given: MainStart) void {
                             logger.stop(allocator, io);
                         }
                         // The last message the native app is sent, which ends its wait for the stop.
-                        frontend.native.call(io, arena, .stopped, null) catch @panic("out of memory stopping the main thread");
+                        frontend.native.call(io, message_arena, .stopped, null) catch @panic("out of memory stopping the main thread");
                         stopped = true;
-                    }
-                    else if (std.mem.eql(u8, message_type, "files-dropped")) {
+                    } else if (std.mem.eql(u8, message_type, "files-dropped")) {
                         const files = parsed.object.get("files") orelse .null;
-                        dropped.record(allocator, json.stringify(arena, files) catch @panic("out of memory recording a drop")) catch |err| {
-                            frontend.reportError(io, arena, null, @errorName(err));
+                        dropped.record(allocator, std.json.Stringify.valueAlloc(message_arena, files, .{ .emit_null_optional_fields = false }) catch @panic("out of memory recording a drop")) catch |err| {
+                            frontend.reportError(io, message_arena, null, @errorName(err));
                         };
-                    }
-                    else if (std.mem.eql(u8, message_type, "add-task")) {
-                        addTaskLater(io, allocator, arena, services.log, frontend, &pool, parsed);
-                    }
-                    else if (std.mem.eql(u8, message_type, "cancel-tasks")) {
+                    } else if (std.mem.eql(u8, message_type, "add-task")) {
+                        addTaskLater(io, allocator, message_arena, services.log, frontend, &pool, parsed);
+                    } else if (std.mem.eql(u8, message_type, "cancel-tasks")) {
                         pool.cancelSource(io, allocator, services.log, json.getString(parsed, "source") orelse "");
-                    }
-                    else if (std.mem.eql(u8, message_type, "later-reply")) {
-                        later_replies.deliver(io, allocator, arena, frontend, parsed);
-                    }
-                    else if (std.mem.eql(u8, message_type, "ui-query")) {
+                    } else if (std.mem.eql(u8, message_type, "later-reply")) {
+                        later_replies.deliver(io, allocator, message_arena, frontend, parsed);
+                    } else if (std.mem.eql(u8, message_type, "ui-query")) {
                         const reply_to = message.reply_to orelse {
                             @panic("ui-query was sent with nowhere to reply");
                         };
-                        const reply = runUiQuery(arena, app.ui_query, services, timers, io, config.test_mode) catch |err| json.stringify(arena, .{
+                        const reply = runUiQuery(allocator, message_arena, app.ui_query, services, timers, io, config.test_mode) catch |err| std.json.Stringify.valueAlloc(message_arena, .{
                             .@"error" = @errorName(err),
-                        }) catch @panic("out of memory replying to ui-query");
+                        }, .{ .emit_null_optional_fields = false }) catch @panic("out of memory replying to ui-query");
                         reply_to.post(io, 0, reply) catch @panic("out of memory replying to ui-query");
-                    }
-                    else if (std.mem.eql(u8, message_type, "theme")) {
+                    } else if (std.mem.eql(u8, message_type, "theme")) {
                         const reply_to = message.reply_to orelse {
                             @panic("theme was sent with nowhere to reply");
                         };
                         const current_theme = theme_state.theme();
-                        const background = theme_lib.backgroundText(arena, app.backgrounds, current_theme) catch @panic("out of memory replying to theme");
-                        const reply = native_message.encode(arena, .{
+                        const background = theme_lib.backgroundText(message_arena, app.backgrounds, current_theme) catch @panic("out of memory replying to theme");
+                        const reply = native_message.encode(message_arena, .{
                             .theme = .{
                                 .setting = @tagName(theme_state.setting),
                                 .theme = @tagName(current_theme),
@@ -1347,15 +1390,19 @@ fn refuseWhileStopping(user_data: ?*anyopaque, io: std.Io, allocator: std.mem.Al
 //
 // Calls the app's function for the query of the frontend's address and returns the reply to ui-query: `{"text": ...}`.
 //
-fn runUiQuery(arena: std.mem.Allocator, ui_query: ?UiQuery, services: services_lib.HandlerServices, timers: timers_lib.Timers, io: std.Io, test_mode: bool) ![]u8 {
+fn runUiQuery(allocator: std.mem.Allocator, arena: std.mem.Allocator, ui_query: ?UiQuery, services: services_lib.HandlerServices, timers: timers_lib.Timers, io: std.Io, test_mode: bool) ![]u8 {
     const query = ui_query orelse {
-        return try json.stringify(arena, .{
+        return try std.json.Stringify.valueAlloc(arena, .{
             .text = "",
-        });
+        }, .{ .emit_null_optional_fields = false });
     };
-    return try json.stringify(arena, .{
-        .text = try query(services, timers, io, arena, test_mode),
-    });
+    // The reply is built in the message's arena; the app's function is given the main thread's allocator and frees what it
+    // allocates.
+    const text = try query(services, timers, io, allocator, test_mode);
+    defer allocator.free(text);
+    return try std.json.Stringify.valueAlloc(arena, .{
+        .text = text,
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -1364,27 +1411,30 @@ fn runUiQuery(arena: std.mem.Allocator, ui_query: ?UiQuery, services: services_l
 // JSON object, or has no kind or any other kind, is refused as InvalidMessage, reported as a core-error system event.
 //
 fn handleFrontendMessage(allocator: std.mem.Allocator, frontend: Frontend, app: RegisteredApp, theme_state: *theme_lib.ThemeState, backgrounds: theme_lib.Backgrounds, config_file_path: ?[]const u8, state_file_path: ?[]const u8, services: services_lib.HandlerServices, handler_failure: *?[]const u8, timers: timers_lib.Timers, io: std.Io, queue: *MessageQueue, later_replies: *LaterReplies, pool: *worker_pool.WorkerPool, dropped: *dropped_files.DroppedFiles, tests: *TestCommands, next_request_task: *u64, text: []const u8) void {
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const parsed = std.json.parseFromSliceLeaky(std.json.Value, arena, text, .{}) catch {
-        frontend.reportError(io, arena, null, "InvalidMessage");
+    // This message's parsed data and whatever its handler allocates live here, and are freed when the message has been handled.
+    var message_arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer message_arena_state.deinit();
+    const message_arena = message_arena_state.allocator();
+    var parsed_result = std.json.parseFromSlice(std.json.Value, message_arena, text, .{}) catch {
+        frontend.reportError(io, message_arena, null, "InvalidMessage");
         return;
     };
+    defer parsed_result.deinit();
+    const parsed = parsed_result.value;
     if (parsed != .object) {
-        frontend.reportError(io, arena, null, "InvalidMessage");
+        frontend.reportError(io, message_arena, null, "InvalidMessage");
         return;
     }
     const kind = parsed.object.get("kind") orelse .null;
     if (kind == .string and std.mem.eql(u8, kind.string, "app")) {
-        runAppMessage(allocator, arena, frontend, app, services, handler_failure, timers, io, queue, later_replies, pool, next_request_task, parsed);
+        runAppMessage(allocator, message_arena, frontend, app, services, handler_failure, timers, io, queue, later_replies, pool, next_request_task, parsed);
         return;
     }
     if (kind == .string and std.mem.eql(u8, kind.string, "system")) {
-        runSystemMessage(allocator, arena, frontend, app, app.shortcuts, theme_state, backgrounds, config_file_path, state_file_path, services, timers, io, pool, dropped, tests, parsed);
+        runSystemMessage(allocator, message_arena, frontend, app, app.shortcuts, theme_state, backgrounds, config_file_path, state_file_path, services, timers, io, pool, dropped, tests, parsed);
         return;
     }
-    frontend.reportError(io, arena, null, "InvalidMessage");
+    frontend.reportError(io, message_arena, null, "InvalidMessage");
 }
 
 //
@@ -1447,7 +1497,8 @@ fn runAppMessage(allocator: std.mem.Allocator, arena: std.mem.Allocator, fronten
         };
     }
     handler_failure.* = null;
-    const outcome = entry.handler(services, timers, io, arena, message, reply) catch |err| {
+    // The handler gets the main thread's allocator, not the message's arena: an arena is never given to the app.
+    const outcome = entry.handler(services, timers, io, allocator, message, reply) catch |err| {
         if (reply) |target| {
             later_replies.close(allocator, target.serial);
         }
@@ -1463,6 +1514,7 @@ fn runAppMessage(allocator: std.mem.Allocator, arena: std.mem.Allocator, fronten
                 later_replies.close(allocator, target.serial);
             }
             frontend.reportError(io, arena, request_id, text);
+            allocator.free(text);
             return;
         },
     };
@@ -1473,6 +1525,7 @@ fn runAppMessage(allocator: std.mem.Allocator, arena: std.mem.Allocator, fronten
     }
     switch (result) {
         .response => |text| {
+            defer allocator.free(text);
             const id = request_id orelse {
                 return;
             };
@@ -1490,6 +1543,7 @@ fn runAppMessage(allocator: std.mem.Allocator, arena: std.mem.Allocator, fronten
         },
         .task => |task| {
             const id = request_id orelse {
+                allocator.free(task.data);
                 frontend.reportHandlerError(io, arena, null, null, error.MessageHasNoId);
                 return;
             };
@@ -1507,7 +1561,8 @@ fn runAppMessage(allocator: std.mem.Allocator, arena: std.mem.Allocator, fronten
 // id cannot, because the frontend numbers its messages from 1 again when it reloads, while a task of the last page can still be running.
 //
 fn queueResponseTask(io: std.Io, allocator: std.mem.Allocator, arena: std.mem.Allocator, log: logging.ILog, pool: *worker_pool.WorkerPool, next_request_task: *u64, id: std.json.Value, task: handlers_lib.ResponseTask) !void {
-    const id_json = try json.stringify(arena, id);
+    defer allocator.free(task.data);
+    const id_json = try std.json.Stringify.valueAlloc(arena, id, .{ .emit_null_optional_fields = false });
     const task_id = try std.fmt.allocPrint(arena, "request-{d}", .{next_request_task.*});
     next_request_task.* += 1;
     try pool.addTask(io, allocator, log, task_id, task.task_type, "request", task.data, .interactive, id_json);
@@ -1561,8 +1616,10 @@ fn runSystemMessage(allocator: std.mem.Allocator, arena: std.mem.Allocator, fron
 //
 fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: Frontend, name: []const u8, data: std.json.Value, theme_state: *theme_lib.ThemeState, backgrounds: theme_lib.Backgrounds, menu_targets: menu_lib.MenuTargets, app_actions: []const action_lib.Action, standard_menu_items: []const menu_lib.StandardMenuItem, shortcuts: []const shortcuts_lib.BrowserShortcut, config_file_path: ?[]const u8, state_file_path: ?[]const u8, services: services_lib.HandlerServices, timers: timers_lib.Timers, io: std.Io, pool: *worker_pool.WorkerPool, dropped: *dropped_files.DroppedFiles, tests: *TestCommands) !SystemOutcome {
     if (std.mem.eql(u8, name, "add-task")) {
-        const payload = switch (try handlers_lib.parsePayload(system_messages.tasks.AddTaskRequest, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload(system_messages.tasks.AddTaskRequest, arena, data);
+        defer parsed.deinit();
+        const payload = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1570,8 +1627,10 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, try system_messages.tasks.addTask(pool, io, allocator, services.log, payload));
     }
     if (std.mem.eql(u8, name, "cancel-tasks")) {
-        const source = switch (try handlers_lib.parsePayload([]const u8, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload([]const u8, arena, data);
+        defer parsed.deinit();
+        const source = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1582,22 +1641,26 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, system_messages.platform.getPlatform());
     }
     if (std.mem.eql(u8, name, "menu-action")) {
-        const payload = switch (try handlers_lib.parsePayload(system_messages.menu.MenuActionRequest, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload(system_messages.menu.MenuActionRequest, arena, data);
+        defer parsed.deinit();
+        const payload = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
         };
-        return try respond(arena, try system_messages.menu.menuAction(menu_targets, services, timers, io, arena, payload));
+        return try respond(arena, try system_messages.menu.menuAction(menu_targets, services, timers, io, allocator, arena, payload));
     }
     if (std.mem.eql(u8, name, "run-action")) {
-        const payload = switch (try handlers_lib.parsePayload(system_messages.action.RunActionRequest, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload(system_messages.action.RunActionRequest, arena, data);
+        defer parsed.deinit();
+        const payload = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
         };
-        return try respond(arena, try system_messages.action.runAction(services, io, arena, payload));
+        return try respond(arena, try system_messages.action.runAction(services, io, allocator, payload));
     }
     if (std.mem.eql(u8, name, "list-actions")) {
         return try respond(arena, try system_messages.action.listActions(app_actions, standard_menu_items, services, arena));
@@ -1606,8 +1669,10 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, system_messages.action.list_shortcuts(shortcuts, services));
     }
     if (std.mem.eql(u8, name, "new-window")) {
-        const payload = switch (try handlers_lib.parsePayload(system_messages.window.NewWindowRequest, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload(system_messages.window.NewWindowRequest, arena, data);
+        defer parsed.deinit();
+        const payload = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1618,8 +1683,10 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, try system_messages.dropped_files.getDroppedPaths(dropped, arena));
     }
     if (std.mem.eql(u8, name, "log")) {
-        const payload = switch (try handlers_lib.parsePayload(system_messages.log.LogRequest, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload(system_messages.log.LogRequest, arena, data);
+        defer parsed.deinit();
+        const payload = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1627,8 +1694,10 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, try system_messages.log.log(arena, services.log, payload));
     }
     if (std.mem.eql(u8, name, "test-result")) {
-        const payload = switch (try handlers_lib.parsePayload(system_messages.remote_control.TestResultRequest, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload(system_messages.remote_control.TestResultRequest, arena, data);
+        defer parsed.deinit();
+        const payload = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1643,8 +1712,10 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, {});
     }
     if (std.mem.eql(u8, name, "splash-fading")) {
-        const duration = switch (try handlers_lib.parsePayload(u32, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload(u32, arena, data);
+        defer parsed.deinit();
+        const duration = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1655,8 +1726,10 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, {});
     }
     if (std.mem.eql(u8, name, "get-config")) {
-        const path = switch (try handlers_lib.parsePayload([]const u8, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload([]const u8, arena, data);
+        defer parsed.deinit();
+        const path = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1671,29 +1744,33 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, system_messages.theme.getSystemTheme(theme_state.*));
     }
     if (std.mem.eql(u8, name, "set-config")) {
-        const payload = switch (try handlers_lib.parsePayload(system_messages.config.SetValueRequest, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload(system_messages.config.SetValueRequest, arena, data);
+        defer parsed.deinit();
+        const payload = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
         };
         try system_messages.config.setConfig(arena, io, services.log, config_file_path, payload);
-        frontend.deliver(io, try json.stringify(arena, .{
+        frontend.deliver(io, try std.json.Stringify.valueAlloc(arena, .{
             .kind = "system",
             .name = "config-changed",
             .data = .{
                 .path = payload.path,
                 .value = payload.value,
             },
-        }));
+        }, .{ .emit_null_optional_fields = false }));
         if (std.mem.eql(u8, payload.path, "theme")) {
             try applyThemeSetting(arena, frontend, io, theme_state, backgrounds, payload.value, services.log);
         }
         return try respond(arena, null);
     }
     if (std.mem.eql(u8, name, "get-state")) {
-        const path = switch (try handlers_lib.parsePayload([]const u8, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload([]const u8, arena, data);
+        defer parsed.deinit();
+        const path = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1701,8 +1778,10 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, try system_messages.state.getState(arena, io, state_file_path, path));
     }
     if (std.mem.eql(u8, name, "set-state")) {
-        const payload = switch (try handlers_lib.parsePayload(system_messages.state.SetValueRequest, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload(system_messages.state.SetValueRequest, arena, data);
+        defer parsed.deinit();
+        const payload = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1713,8 +1792,10 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
         return try respond(arena, try system_messages.config.getConfigProblem(arena, io, config_file_path));
     }
     if (std.mem.eql(u8, name, "system-theme")) {
-        const system_text = switch (try handlers_lib.parsePayload([]const u8, arena, data)) {
-            .parsed => |value| value,
+        const parsed = try handlers_lib.parsePayload([]const u8, arena, data);
+        defer parsed.deinit();
+        const system_text = switch (parsed) {
+            .parsed => |value| value.value,
             .invalid => |text| return .{
                 .invalid_data = text,
             },
@@ -1724,14 +1805,14 @@ fn runSystem(allocator: std.mem.Allocator, arena: std.mem.Allocator, frontend: F
             try sendThemeToNative(arena, frontend, io, theme_state.*, backgrounds);
             // The system's theme changed what the theme setting resolves to, so the page hears it through the config system's
             // config-changed message and reads the new value with getSystemTheme.
-            frontend.deliver(io, try json.stringify(arena, .{
+            frontend.deliver(io, try std.json.Stringify.valueAlloc(arena, .{
                 .kind = "system",
                 .name = "config-changed",
                 .data = .{
                     .path = "theme",
                     .value = @tagName(theme_state.setting),
                 },
-            }));
+            }, .{ .emit_null_optional_fields = false }));
         }
         return try respond(arena, null);
     }
@@ -1783,6 +1864,6 @@ fn respond(arena: std.mem.Allocator, value: anytype) !SystemOutcome {
         };
     }
     return .{
-        .response = try json.stringify(arena, value),
+        .response = try std.json.Stringify.valueAlloc(arena, value, .{ .emit_null_optional_fields = false }),
     };
 }

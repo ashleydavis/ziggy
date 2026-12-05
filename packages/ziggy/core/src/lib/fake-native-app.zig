@@ -98,22 +98,29 @@ pub const FakeNativeApp = struct {
         copied.arg_count = 0;
         copied.args = null;
         self.ui_thread = try std.Thread.spawn(.{}, runUiThread, .{ &self.queue, &self.native_queue, copied, app });
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
         // The core's threads get the environment of the thread that creates the core, which is the fake UI thread, so it is sent a copy
         // of the test thread's.
-        const environment: ?std.json.Value = if (process_env.getEnvironMap()) |map| try worker_lib.environmentJson(arena_state.allocator(), map) else null;
+        var environment_object: ?std.json.ObjectMap = null;
+        defer if (environment_object) |*object| object.deinit(allocator);
+        const environment: ?std.json.Value = if (process_env.getEnvironMap()) |map| blk: {
+            const value = try worker_lib.environmentJson(allocator, map);
+            environment_object = value.object;
+            break :blk value;
+        } else null;
+        const arguments = try types.configArguments(allocator, given_config);
+        defer allocator.free(arguments);
         const reply = try self.request(io, allocator, .{
             .request = "start",
             .appUrlPrefix = std.mem.span(given_config.app_url_prefix),
             .dataDir = std.mem.span(given_config.data_dir),
             .remoteControl = if (given_config.remote_control) |address| std.mem.span(address) else null,
-            .arguments = try types.configArguments(arena_state.allocator(), given_config),
+            .arguments = arguments,
             .environment = environment,
         });
         defer allocator.free(reply);
-        const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena_state.allocator(), reply, .{});
-        if (json.getInteger(parsed, "error")) |error_number| {
+        const parsed_result = try std.json.parseFromSlice(std.json.Value, allocator, reply, .{});
+        defer parsed_result.deinit();
+        if (json.getInteger(parsed_result.value, "error")) |error_number| {
             return @errorFromInt(@as(std.meta.Int(.unsigned, @bitSizeOf(anyerror)), @intCast(error_number)));
         }
     }
@@ -372,7 +379,7 @@ pub const FakeNativeApp = struct {
     // allocator.
     //
     fn request(self: *FakeNativeApp, io: std.Io, allocator: std.mem.Allocator, value: anytype) ![]u8 {
-        const text = try json.stringify(allocator, value);
+        const text = try std.json.Stringify.valueAlloc(allocator, value, .{ .emit_null_optional_fields = false });
         defer allocator.free(text);
         try self.native_queue.postReplyTo(io, request_kind, text, &self.replies);
         const reply = self.replies.take(io, allocator, .none) orelse {
@@ -562,29 +569,46 @@ fn runUiThread(main_queue: *MessageQueue, native_queue: *MessageQueue, given_con
             .deliver => Recorded.recordDelivered(&recorded, allocator, taken.text),
             .call => handleCall(io, allocator, &native, &recorded, taken.text, taken.reply),
             _ => {
-                var arena_state = std.heap.ArenaAllocator.init(allocator);
-                defer arena_state.deinit();
-                const arena = arena_state.allocator();
-                const request = std.json.parseFromSliceLeaky(Request, arena, taken.text, .{}) catch {
+                const request_result = std.json.parseFromSlice(Request, allocator, taken.text, .{}) catch {
                     std.debug.panic("the fake native app was sent a request it cannot read: {s}", .{taken.text});
                 };
+                defer request_result.deinit();
+                const request = request_result.value;
                 const reply_to = taken.reply_to orelse {
                     std.debug.panic("the fake native app was sent a request with nowhere to reply: {s}", .{taken.text});
                 };
                 if (std.mem.eql(u8, request.request, "start")) {
                     var config = given_config;
-                    config.app_url_prefix = (arena.dupeZ(u8, request.appUrlPrefix.?) catch @panic("out of memory starting the core")).ptr;
-                    config.data_dir = (arena.dupeZ(u8, request.dataDir.?) catch @panic("out of memory starting the core")).ptr;
-                    config.remote_control = if (request.remoteControl) |address| (arena.dupeZ(u8, address) catch @panic("out of memory starting the core")).ptr else null;
+                    const app_url_prefix = allocator.dupeZ(u8, request.appUrlPrefix.?) catch @panic("out of memory starting the core");
+                    defer allocator.free(app_url_prefix);
+                    config.app_url_prefix = app_url_prefix.ptr;
+                    const data_dir = allocator.dupeZ(u8, request.dataDir.?) catch @panic("out of memory starting the core");
+                    defer allocator.free(data_dir);
+                    config.data_dir = data_dir.ptr;
+                    var remote_control: ?[:0]u8 = null;
+                    defer if (remote_control) |address| allocator.free(address);
+                    if (request.remoteControl) |address| {
+                        remote_control = allocator.dupeZ(u8, address) catch @panic("out of memory starting the core");
+                        config.remote_control = remote_control.?.ptr;
+                    }
                     const arguments = request.arguments orelse &.{};
-                    const argument_pointers = arena.alloc([*:0]const u8, arguments.len) catch @panic("out of memory starting the core");
+                    const argument_pointers = allocator.alloc([*:0]const u8, arguments.len) catch @panic("out of memory starting the core");
+                    defer allocator.free(argument_pointers);
+                    var duplicated: usize = 0;
+                    defer {
+                        for (argument_pointers[0..duplicated]) |pointer| {
+                            allocator.free(std.mem.span(pointer));
+                        }
+                    }
                     for (arguments, argument_pointers) |argument, *pointer| {
-                        pointer.* = (arena.dupeZ(u8, argument) catch @panic("out of memory starting the core")).ptr;
+                        pointer.* = (allocator.dupeZ(u8, argument) catch @panic("out of memory starting the core")).ptr;
+                        duplicated += 1;
                     }
                     config.arg_count = @intCast(arguments.len);
                     config.args = if (arguments.len > 0) argument_pointers.ptr else null;
                     // The test thread's environment is this thread's while it creates the core, which copies it.
-                    var environment: ?std.process.Environ.Map = if (request.environment) |value| worker_lib.environmentFromJson(arena, value) catch @panic("out of memory starting the core") else null;
+                    var environment: ?std.process.Environ.Map = if (request.environment) |value| worker_lib.environmentFromJson(allocator, value) catch @panic("out of memory starting the core") else null;
+                    defer if (environment) |*map| map.deinit();
                     process_env.setEnvironMap(if (environment) |*map| map else null);
                     defer process_env.setEnvironMap(null);
                     main_thread = core.start(allocator, main_queue, native_queue, config, app) catch |err| {
@@ -609,7 +633,8 @@ fn runUiThread(main_queue: *MessageQueue, native_queue: *MessageQueue, given_con
                     reply_to.post(io, 0, "{}") catch @panic("out of memory replying to the test");
                     return;
                 }
-                const reply = replyTo(allocator, arena, &recorded, request) catch @panic("out of memory replying to the test");
+                const reply = replyTo(allocator, &recorded, request) catch @panic("out of memory replying to the test");
+                defer allocator.free(reply);
                 reply_to.post(io, 0, reply) catch @panic("out of memory replying to the test");
             },
         }
@@ -617,20 +642,20 @@ fn runUiThread(main_queue: *MessageQueue, native_queue: *MessageQueue, given_con
 }
 
 //
-// The reply to a request from the test's thread about what was recorded, allocated with the arena. The allocator is the fake UI
-// thread's, which what was recorded is allocated with.
+// The reply to a request from the test's thread about what was recorded, allocated with the allocator, which the caller frees. The
+// allocator is the fake UI thread's, which what was recorded is allocated with.
 //
-fn replyTo(allocator: std.mem.Allocator, arena: std.mem.Allocator, recorded: *Recorded, request: Request) ![]const u8 {
+fn replyTo(allocator: std.mem.Allocator, recorded: *Recorded, request: Request) ![]const u8 {
     const name = request.request;
     if (std.mem.eql(u8, name, "set-result")) {
         try recorded.setResult(allocator, request.type.?, request.succeeded.?, request.text.?);
-        return "";
+        return try allocator.dupe(u8, "");
     }
     if (std.mem.eql(u8, name, "count")) {
-        return try std.fmt.allocPrint(arena, "{d}", .{recorded.messages.items.len});
+        return try std.fmt.allocPrint(allocator, "{d}", .{recorded.messages.items.len});
     }
     if (std.mem.eql(u8, name, "message-at")) {
-        return recorded.messages.items[request.index.?];
+        return try allocator.dupe(u8, recorded.messages.items[request.index.?]);
     }
     if (std.mem.eql(u8, name, "count-containing")) {
         var found: usize = 0;
@@ -639,15 +664,15 @@ fn replyTo(allocator: std.mem.Allocator, arena: std.mem.Allocator, recorded: *Re
                 found += 1;
             }
         }
-        return try std.fmt.allocPrint(arena, "{d}", .{found});
+        return try std.fmt.allocPrint(allocator, "{d}", .{found});
     }
     if (std.mem.eql(u8, name, "index-of-containing")) {
         for (recorded.messages.items, 0..) |message, index| {
             if (std.mem.indexOf(u8, message, request.text.?) != null) {
-                return try std.fmt.allocPrint(arena, "{d}", .{index});
+                return try std.fmt.allocPrint(allocator, "{d}", .{index});
             }
         }
-        return try std.fmt.allocPrint(arena, "{d}", .{std.math.maxInt(usize)});
+        return try std.fmt.allocPrint(allocator, "{d}", .{std.math.maxInt(usize)});
     }
     if (std.mem.eql(u8, name, "remove-containing")) {
         var index: usize = 0;
@@ -662,25 +687,25 @@ fn replyTo(allocator: std.mem.Allocator, arena: std.mem.Allocator, recorded: *Re
             _ = recorded.messages.orderedRemove(index);
             removed += 1;
         }
-        return try std.fmt.allocPrint(arena, "{d}", .{removed});
+        return try std.fmt.allocPrint(allocator, "{d}", .{removed});
     }
     if (std.mem.eql(u8, name, "chosen-actions")) {
-        return recorded.chosen_actions.items;
+        return try allocator.dupe(u8, recorded.chosen_actions.items);
     }
     if (std.mem.eql(u8, name, "screenshot-paths")) {
-        return recorded.screenshot_paths.items;
+        return try allocator.dupe(u8, recorded.screenshot_paths.items);
     }
     if (std.mem.eql(u8, name, "pressed-keys")) {
-        return recorded.pressed_keys.items;
+        return try allocator.dupe(u8, recorded.pressed_keys.items);
     }
     if (std.mem.eql(u8, name, "keep-alive-calls")) {
-        return try json.stringify(arena, recorded.keep_alive_calls.items);
+        return try std.json.Stringify.valueAlloc(allocator, recorded.keep_alive_calls.items, .{ .emit_null_optional_fields = false });
     }
     if (std.mem.eql(u8, name, "quit-called")) {
-        return if (recorded.quit_called) "1" else "0";
+        return try allocator.dupe(u8, if (recorded.quit_called) "1" else "0");
     }
     if (std.mem.eql(u8, name, "last-call")) {
-        return recorded.last_calls.get(request.type.?) orelse "";
+        return try allocator.dupe(u8, recorded.last_calls.get(request.type.?) orelse "");
     }
     std.debug.panic("the fake native app was sent a request it does not know: {s}", .{name});
 }
@@ -689,15 +714,18 @@ fn replyTo(allocator: std.mem.Allocator, arena: std.mem.Allocator, recorded: *Re
 // Records a call and gives it its result when it has one: the result the test set for its type, or else what a native app gives.
 //
 fn handleCall(io: std.Io, allocator: std.mem.Allocator, native: *NativeSide, recorded: *Recorded, text: []const u8, reply: u64) void {
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const call = native_message.parse(arena, text) catch {
+    // This call's strings and the result the fake app gives back live here, and are freed when the call has been handled.
+    var call_arena_state = std.heap.ArenaAllocator.init(allocator);
+    defer call_arena_state.deinit();
+    const call_arena = call_arena_state.allocator();
+    const call = native_message.parse(call_arena, text) catch {
         std.debug.panic("the core sent the fake native app a call it cannot read: {s}", .{text});
     };
-    const call_type = (std.json.parseFromSliceLeaky(struct { type: []const u8 }, arena, text, .{
+    var call_type_parsed = std.json.parseFromSlice(struct { type: []const u8 }, call_arena, text, .{
         .ignore_unknown_fields = true,
-    }) catch unreachable).type;
+    }) catch unreachable;
+    defer call_type_parsed.deinit();
+    const call_type = call_type_parsed.value.type;
     recorded.recordCall(allocator, call_type, text) catch @panic("out of memory recording a call");
     switch (call) {
         .quit => recorded.quit_called = true,
@@ -719,7 +747,7 @@ fn handleCall(io: std.Io, allocator: std.mem.Allocator, native: *NativeSide, rec
     if (reply == 0) {
         return;
     }
-    const outcome: CallResult = if (recorded.results.get(call_type)) |given| given else (defaultResult(arena, call) catch @panic("out of memory giving a call its result"));
+    const outcome: CallResult = if (recorded.results.get(call_type)) |given| given else (defaultResult(call_arena, call) catch @panic("out of memory giving a call its result"));
     native.result(io, allocator, reply, outcome.succeeded, outcome.text) catch |err| {
         std.debug.panic("the fake native app could not give a call its result: {s}", .{@errorName(err)});
     };

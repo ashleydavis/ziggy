@@ -6,9 +6,9 @@ const std = @import("std");
 const toml = @import("toml");
 
 test "toml library: parse records every kind and the spans of dates" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    var toml_arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer toml_arena_state.deinit();
+    const toml_arena = toml_arena_state.allocator();
 
     const source =
         \\title = "demo"
@@ -30,7 +30,7 @@ test "toml library: parse records every kind and the spans of dates" {
         \\name = "second"
     ;
     var spans: toml.Spans = .empty;
-    const value = try toml.parse(arena, source, .{ .spans = &spans });
+    const value = try toml.parse(toml_arena, source, .{ .spans = &spans });
 
     try std.testing.expect(value == .table);
     try std.testing.expectEqualStrings("demo", value.tableGet("title").?.string);
@@ -56,16 +56,16 @@ test "toml library: parse records every kind and the spans of dates" {
 }
 
 test "toml library: a bad line is a parse error with a diagnostic on its line" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    var toml_arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer toml_arena_state.deinit();
+    const toml_arena = toml_arena_state.allocator();
 
     const source =
         \\a = 1
         \\oops = = 1
     ;
     var diagnostics: std.ArrayList(toml.Diagnostic) = .empty;
-    try std.testing.expectError(error.TomlParseError, toml.parse(arena, source, .{ .errors = &diagnostics }));
+    try std.testing.expectError(error.TomlParseError, toml.parse(toml_arena, source, .{ .errors = &diagnostics }));
 
     try std.testing.expect(diagnostics.items.len > 0);
     try std.testing.expect(diagnostics.items[0].message.len > 0);
@@ -73,59 +73,59 @@ test "toml library: a bad line is a parse error with a diagnostic on its line" {
 }
 
 test "toml library: encode writes sub-tables and arrays of tables that parse back equal" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    var toml_arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer toml_arena_state.deinit();
+    const toml_arena = toml_arena_state.allocator();
 
     var root: toml.Value = .makeTable();
-    try root.tablePut(arena, "name", try toml.Value.fromString(arena, "demo"));
-    try root.tablePut(arena, "count", .{ .integer = 3 });
-    try root.tablePut(arena, "ratio", .{ .float = 0.5 });
-    try root.tablePut(arena, "enabled", .{ .boolean = true });
+    try root.tablePut(toml_arena, "name", try toml.Value.fromString(toml_arena, "demo"));
+    try root.tablePut(toml_arena, "count", .{ .integer = 3 });
+    try root.tablePut(toml_arena, "ratio", .{ .float = 0.5 });
+    try root.tablePut(toml_arena, "enabled", .{ .boolean = true });
 
     var tags: toml.Value = .makeArray();
-    try tags.arrayAppend(arena, try toml.Value.fromString(arena, "alpha"));
-    try tags.arrayAppend(arena, try toml.Value.fromString(arena, "beta"));
-    try root.tablePut(arena, "tags", tags);
+    try tags.arrayAppend(toml_arena, try toml.Value.fromString(toml_arena, "alpha"));
+    try tags.arrayAppend(toml_arena, try toml.Value.fromString(toml_arena, "beta"));
+    try root.tablePut(toml_arena, "tags", tags);
 
     const empty: toml.Value = .makeTable();
-    try root.tablePut(arena, "empty", empty);
+    try root.tablePut(toml_arena, "empty", empty);
 
     var sub: toml.Value = .makeTable();
-    try sub.tablePut(arena, "port", .{ .integer = 8080 });
-    try root.tablePut(arena, "sub", sub);
+    try sub.tablePut(toml_arena, "port", .{ .integer = 8080 });
+    try root.tablePut(toml_arena, "sub", sub);
 
     var list: toml.Value = .makeArray();
     var first: toml.Value = .makeTable();
-    try first.tablePut(arena, "id", .{ .integer = 1 });
+    try first.tablePut(toml_arena, "id", .{ .integer = 1 });
     var second: toml.Value = .makeTable();
-    try second.tablePut(arena, "id", .{ .integer = 2 });
-    try list.arrayAppend(arena, first);
-    try list.arrayAppend(arena, second);
-    try root.tablePut(arena, "list", list);
+    try second.tablePut(toml_arena, "id", .{ .integer = 2 });
+    try list.arrayAppend(toml_arena, first);
+    try list.arrayAppend(toml_arena, second);
+    try root.tablePut(toml_arena, "list", list);
 
-    var allocating: std.Io.Writer.Allocating = .init(arena);
+    var allocating: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer allocating.deinit();
     try toml.encode(&allocating.writer, root, .{ .sort_keys = true });
     const text = allocating.written();
 
     try std.testing.expect(std.mem.indexOf(u8, text, "[sub]") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "[[list]]") != null);
-    const parsed = try toml.parse(arena, text, .{});
+    const parsed = try toml.parse(toml_arena, text, .{});
     try std.testing.expect(toml.Value.eql(root, parsed));
 
     const empty_root: toml.Value = .makeTable();
-    var empty_allocating: std.Io.Writer.Allocating = .init(arena);
+    var empty_allocating: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer empty_allocating.deinit();
     try toml.encode(&empty_allocating.writer, empty_root, .{});
-    const empty_parsed = try toml.parse(arena, empty_allocating.written(), .{});
+    const empty_parsed = try toml.parse(toml_arena, empty_allocating.written(), .{});
     try std.testing.expectEqual(@as(usize, 0), empty_parsed.table.count());
 }
 
 test "toml library: a document edit keeps comments and other keys" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    var toml_arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer toml_arena_state.deinit();
+    const toml_arena = toml_arena_state.allocator();
 
     const source =
         \\# the top comment
@@ -136,12 +136,12 @@ test "toml library: a document edit keeps comments and other keys" {
         \\# the sync comment
         \\k = 1
     ;
-    var document = try toml.Document.parse(arena, source, .{});
+    var document = try toml.Document.parse(toml_arena, source, .{});
     try document.setValue("a", .{ .integer = 5 });
     try document.setValueSegments(&.{ "sync", "j" }, .{ .boolean = true });
     try document.remove("b");
 
-    var allocating: std.Io.Writer.Allocating = .init(arena);
+    var allocating: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer allocating.deinit();
     try document.emit(&allocating.writer);
     const text = allocating.written();
@@ -152,22 +152,22 @@ test "toml library: a document edit keeps comments and other keys" {
     try std.testing.expect(std.mem.indexOf(u8, text, "k = 1") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "b = 2") == null);
 
-    const parsed = try toml.parse(arena, text, .{});
+    const parsed = try toml.parse(toml_arena, text, .{});
     try std.testing.expectEqual(@as(i64, 5), parsed.get("a").?.integer);
     try std.testing.expect(parsed.get("sync.j").?.boolean);
 }
 
 test "toml library: an empty document takes a first value" {
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    var toml_arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer toml_arena_state.deinit();
+    const toml_arena = toml_arena_state.allocator();
 
-    var document = try toml.Document.empty(arena, .{});
+    var document = try toml.Document.empty(toml_arena, .{});
     try document.setValue("a", .{ .string = "x" });
 
-    var allocating: std.Io.Writer.Allocating = .init(arena);
+    var allocating: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer allocating.deinit();
     try document.emit(&allocating.writer);
-    const parsed = try toml.parse(arena, allocating.written(), .{});
+    const parsed = try toml.parse(toml_arena, allocating.written(), .{});
     try std.testing.expectEqualStrings("x", parsed.get("a").?.string);
 }

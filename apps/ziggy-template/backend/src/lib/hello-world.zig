@@ -35,23 +35,40 @@ pub const HelloWorldResponse = struct {
 //
 // Handles the frontend's hello-world message: returns a greeting for the name in the message's data, naming the platform the app runs on.
 //
-pub fn helloWorldHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: HelloWorldRequest) !HelloWorldResponse {
+pub fn helloWorldHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) !ziggy.core.HandlerOutcome {
     _ = timers;
     _ = io;
-    // A line logged through the services goes to the main thread's log, the app's log files.
-    services.log.info(try std.fmt.allocPrint(allocator, "Greeting {s}", .{payload.name}));
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(HelloWorldRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        // A line logged through the services goes to the main thread's log, the app's log files.
+    const line = try std.fmt.allocPrint(allocator, "Greeting {s}", .{payload.name});
+    defer allocator.free(line);
+    services.log.info(line);
+    const greeting = try std.fmt.allocPrint(allocator, "Hello {s}, from Zig on {s}", .{
+        payload.name,
+        @tagName(builtin.os.tag),
+    });
+    defer allocator.free(greeting);
     return .{
-        .greeting = try std.fmt.allocPrint(allocator, "Hello {s}, from Zig on {s}", .{
-            payload.name,
-            @tagName(builtin.os.tag),
-        }),
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, HelloWorldResponse{
+                .greeting = greeting,
+            }, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 
 //
 // The hello-world task: sends the frontend one output event while it runs, then completes with a result.
 //
-pub fn helloWorldTaskHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) ![]const u8 {
+pub fn helloWorldTaskHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !?[]const u8 {
     _ = timers;
     _ = context;
     _ = payload;
@@ -61,7 +78,7 @@ pub fn helloWorldTaskHandler(services: TaskServices, timers: Timers, io: std.Io,
         .type = "output",
         .text = "Hello world from a task",
     });
-    return "hello world task done";
+    return try std.json.Stringify.valueAlloc(allocator, "hello world task done", .{ .emit_null_optional_fields = false });
 }
 
 //

@@ -29,16 +29,18 @@ pub const DoneResponse = struct {};
 // services.runAction. A name the app's menu and actions do not have fails with UnknownMenuItem. So does
 // a standard action, which the native apps do themselves and never post.
 //
-pub fn menuAction(menu_targets: menu_lib.MenuTargets, services: services_lib.HandlerServices, timers: timers_lib.Timers, io: std.Io, allocator: std.mem.Allocator, request: MenuActionRequest) !DoneResponse {
+pub fn menuAction(menu_targets: menu_lib.MenuTargets, services: services_lib.HandlerServices, timers: timers_lib.Timers, io: std.Io, allocator: std.mem.Allocator, arena: std.mem.Allocator, request: MenuActionRequest) !DoneResponse {
     const target = menu_targets.get(request.action) orelse {
         return error.UnknownMenuItem;
     };
     switch (target) {
         .zig => |function| {
+            // The app's function is given the main thread's allocator and frees what it allocates; Ziggy's own values for the
+            // message are in the message's arena.
             try function(services, timers, io, allocator);
         },
         .ui => {
-            try services.sendEvent(io, allocator, try json.stringify(allocator, .{
+            try services.sendEvent(io, arena, try json.stringify(arena, .{
                 .type = "menu",
                 .item = request.action,
             }));
@@ -46,6 +48,7 @@ pub fn menuAction(menu_targets: menu_lib.MenuTargets, services: services_lib.Han
         .action => {
             try services.runAction(io, allocator, request.action);
         },
+
     }
     return .{};
 }

@@ -61,22 +61,22 @@ test "cancel causes isCancelled to return true" {
 
 test "sendEvent invokes the injected sendEventFn with the correct argument" {
     const console_log = MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var timestamp_provider: utils.test_timestamp_provider.TestTimestampProvider = .{};
     var recorder: EventRecorder = .{ .calls = 0, .lastType = "", .lastValue = 0 };
     var context = TaskContext.init(uuid_generator.uuidGenerator(), timestamp_provider.timestampProvider(), "session-1", "task-1", recorder.sendEventFn(), 10, "", "");
 
-    const msg = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), "{\"type\":\"progress\",\"value\":42}", .{});
-    context.sendEvent(std.testing.io, arena.allocator(), msg);
+    var msg_parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"type\":\"progress\",\"value\":42}", .{});
+    defer msg_parsed.deinit();
+    const msg = msg_parsed.value;
+    context.sendEvent(std.testing.io, std.testing.allocator, msg);
 
     try std.testing.expectEqual(@as(usize, 1), recorder.calls);
     try std.testing.expectEqualStrings("progress", recorder.lastType);
     try std.testing.expectEqual(@as(i64, 42), recorder.lastValue);
 
     // Through the ITaskContext interface too.
-    context.taskContext().sendEvent(std.testing.io, arena.allocator(), console_log, msg);
+    context.taskContext().sendEvent(std.testing.io, std.testing.allocator, console_log, msg);
     try std.testing.expectEqual(@as(usize, 2), recorder.calls);
 }
 

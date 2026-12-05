@@ -32,14 +32,26 @@ const LateResponse = struct {
 //
 // A handler the app of these tests declares.
 //
-fn lateHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: LateRequest) !LateResponse {
+fn lateHandler(services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
-    return .{
-        .from = "late",
-        .word = payload.word,
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(LateRequest, allocator, message.data);
+    defer parsed.deinit();
+    const payload = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, LateResponse{
+                .from = "late",
+                .word = payload.word,
+            }, .{ .emit_null_optional_fields = false }),
+        },
     };
 }
 
@@ -62,14 +74,13 @@ fn systemHas(native_app: *FakeNativeApp, name: []const u8) !bool {
 //
 // A task the app of these tests declares.
 //
-fn lateTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, payload: std.json.Value) ![]const u8 {
+fn lateTask(services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
     _ = services;
     _ = timers;
     _ = io;
-    _ = allocator;
     _ = context;
-    _ = payload;
-    return "late task done";
+    _ = data;
+    return try std.json.Stringify.valueAlloc(allocator, "late task done", .{ .emit_null_optional_fields = false });
 }
 
 //

@@ -8,6 +8,8 @@ const std = @import("std");
 // Converts any value that std.json can serialise to JSON text allocated with the allocator. An optional field that is
 // null is left out, as JSON.stringify leaves out an undefined property.
 //
+// TODO: remove this wrapper.
+//
 pub fn stringify(allocator: std.mem.Allocator, value: anytype) ![]u8 {
     return std.json.Stringify.valueAlloc(allocator, value, .{ .emit_null_optional_fields = false });
 }
@@ -15,6 +17,8 @@ pub fn stringify(allocator: std.mem.Allocator, value: anytype) ![]u8 {
 //
 // Converts any value that std.json can serialise to JSON text at compile time, leaving out null fields as stringify does, for JSON the
 // core makes once from the app's declaration.
+//
+// TODO: remove this wrapper.
 //
 pub fn stringifyComptime(comptime value: anytype) []const u8 {
     return std.fmt.comptimePrint("{f}", .{std.json.fmt(value, .{
@@ -57,6 +61,8 @@ pub fn getInteger(value: std.json.Value, name: []const u8) ?i64 {
 //
 // A piece of JSON text that is already built. Put it in a value given to stringify and it is written out as it is, without being
 // parsed and written again, so the bytes of the text are kept.
+//
+// TODO: remove this wrapper.
 //
 pub const Raw = struct {
     // The JSON text.

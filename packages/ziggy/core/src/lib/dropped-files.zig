@@ -25,20 +25,20 @@ pub const DroppedFile = struct {
 // record. A path that is not such a file, or text that is not such an array, is an error.
 //
 pub fn check(allocator: std.mem.Allocator, io: std.Io, paths_json: []const u8) ![]u8 {
-    var arena_state = std.heap.ArenaAllocator.init(allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, arena, paths_json, .{});
+    const parsed_result = try std.json.parseFromSlice(std.json.Value, allocator, paths_json, .{});
+    defer parsed_result.deinit();
+    const parsed = parsed_result.value;
     if (parsed != .array) {
         return error.NotAnArrayOfPaths;
     }
     var files: std.ArrayList(DroppedFile) = .empty;
+    defer files.deinit(allocator);
     for (parsed.array.items) |item| {
         if (item != .string) {
             return error.NotAnArrayOfPaths;
         }
         const stat = try std.Io.Dir.cwd().statFile(io, item.string, .{});
-        try files.append(arena, .{
+        try files.append(allocator, .{
             .name = std.fs.path.basename(item.string),
             .path = item.string,
             .size = stat.size,
@@ -73,9 +73,8 @@ pub const DroppedFiles = struct {
     // Records a drop that `check` has checked, replacing the last one. The files are the JSON text `check` returned, which is copied.
     //
     pub fn record(self: *DroppedFiles, allocator: std.mem.Allocator, files_json: []const u8) !void {
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        _ = try std.json.parseFromSliceLeaky([]const DroppedFile, arena_state.allocator(), files_json, .{});
+        const parsed_result = try std.json.parseFromSlice([]const DroppedFile, allocator, files_json, .{});
+        defer parsed_result.deinit();
         const copy = try allocator.dupe(u8, files_json);
         self.deinit(allocator);
         self.files_json = copy;
@@ -95,13 +94,16 @@ pub const DroppedFiles = struct {
     // The paths of the last drop as the JSON text of an array of strings, allocated with the allocator, [] when nothing was dropped.
     //
     pub fn pathsJson(self: *DroppedFiles, allocator: std.mem.Allocator) ![]u8 {
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const files = if (self.files_json) |text| try std.json.parseFromSliceLeaky([]const DroppedFile, arena, text, .{}) else &.{};
+        var parsed_result: ?std.json.Parsed([]const DroppedFile) = null;
+        defer if (parsed_result) |parsed| parsed.deinit();
+        const files: []const DroppedFile = if (self.files_json) |text| blk: {
+            parsed_result = try std.json.parseFromSlice([]const DroppedFile, allocator, text, .{});
+            break :blk parsed_result.?.value;
+        } else &.{};
         var paths: std.ArrayList([]const u8) = .empty;
+        defer paths.deinit(allocator);
         for (files) |file| {
-            try paths.append(arena, file.path);
+            try paths.append(allocator, file.path);
         }
         return try std.json.Stringify.valueAlloc(allocator, paths.items, .{});
     }

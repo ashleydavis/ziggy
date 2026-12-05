@@ -76,40 +76,38 @@ test "getHandler finds the handler a list gives for a task type, and none for a 
 
 test "executeTaskHandler runs the listed handler with the data and context" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     var timer_list = ziggy.timers.TimerList.init();
-    defer arena.deinit();
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var timestamp_provider: utils.test_timestamp_provider.TestTimestampProvider = .{};
     var context = TaskContext.init(uuid_generator.uuidGenerator(), timestamp_provider.timestampProvider(), "s", "task-7", .{ .context = null, .function = ignoreEvent }, 1, "", "");
 
-    const outputs = try worker.executeTaskHandler(arena.allocator(), std.testing.io, timer_list.interface(), console_log, &handlers, "worker-test-echo", .{ .string = "hi" }, context.taskContext());
+    const outputs = try worker.executeTaskHandler(std.testing.allocator, std.testing.io, timer_list.interface(), console_log, &handlers, "worker-test-echo", .{ .string = "hi" }, context.taskContext());
+    defer {
+        var object = outputs.object;
+        object.deinit(std.testing.allocator);
+    }
     try std.testing.expectEqualStrings("hi", outputs.object.get("echo").?.string);
     try std.testing.expectEqualStrings("task-7", outputs.object.get("taskId").?.string);
 }
 
 test "executeTaskHandler propagates handler errors" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     var timer_list = ziggy.timers.TimerList.init();
-    defer arena.deinit();
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var timestamp_provider: utils.test_timestamp_provider.TestTimestampProvider = .{};
     var context = TaskContext.init(uuid_generator.uuidGenerator(), timestamp_provider.timestampProvider(), "s", "t", .{ .context = null, .function = ignoreEvent }, 1, "", "");
 
-    try std.testing.expectError(error.Thrown, worker.executeTaskHandler(arena.allocator(), std.testing.io, timer_list.interface(), console_log, &handlers, "worker-test-throw", .null, context.taskContext()));
+    try std.testing.expectError(error.Thrown, worker.executeTaskHandler(std.testing.allocator, std.testing.io, timer_list.interface(), console_log, &handlers, "worker-test-throw", .null, context.taskContext()));
     try std.testing.expectEqualStrings("Handler failed", errors.lastErrorMessage());
 }
 
 test "executeTaskHandler throws when the list has no handler for the type, naming the listed types in order" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     var timer_list = ziggy.timers.TimerList.init();
-    defer arena.deinit();
     var uuid_generator: utils.random_uuid_generator.RandomUuidGenerator = .{};
     var timestamp_provider: utils.test_timestamp_provider.TestTimestampProvider = .{};
     var context = TaskContext.init(uuid_generator.uuidGenerator(), timestamp_provider.timestampProvider(), "s", "t", .{ .context = null, .function = ignoreEvent }, 1, "", "");
 
-    try std.testing.expectError(error.Thrown, worker.executeTaskHandler(arena.allocator(), std.testing.io, timer_list.interface(), console_log, &handlers, "worker-test-nope", .null, context.taskContext()));
+    try std.testing.expectError(error.Thrown, worker.executeTaskHandler(std.testing.allocator, std.testing.io, timer_list.interface(), console_log, &handlers, "worker-test-nope", .null, context.taskContext()));
     try std.testing.expectEqualStrings("No handler registered for task type: worker-test-nope. Available handlers: worker-test-one, worker-test-echo, worker-test-throw, worker-test-available", errors.lastErrorMessage());
 }

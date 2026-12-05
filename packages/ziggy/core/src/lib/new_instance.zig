@@ -98,7 +98,8 @@ pub fn start_instance(io: std.Io, allocator: std.mem.Allocator, executable: []co
 // Starts the executable with the arguments after it and this process's whole environment, and returns the new process's id.
 // Android and iOS fail with NewWindowUnavailable, from process_environ_map and start_instance.
 //
-pub fn start_program(io: std.Io, arena: std.mem.Allocator, executable: []const u8, arguments: []const []const u8) !u64 {
-    var environ_map = try process_environ_map(arena);
-    return try start_instance(io, arena, executable, arguments, &environ_map);
+pub fn start_program(io: std.Io, allocator: std.mem.Allocator, executable: []const u8, arguments: []const []const u8) !u64 {
+    var environ_map = try process_environ_map(allocator);
+    defer environ_map.deinit();
+    return try start_instance(io, allocator, executable, arguments, &environ_map);
 }

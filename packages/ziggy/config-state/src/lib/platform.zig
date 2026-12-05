@@ -47,20 +47,20 @@ pub const AppNames = struct {
 //
 // The environment variable a file's directory override is named by, such as MY_APP_CONFIG_DIR.
 //
-pub fn variableName(arena: std.mem.Allocator, names: AppNames, comptime suffix: []const u8) ![]const u8 {
+pub fn variableName(allocator: std.mem.Allocator, names: AppNames, comptime suffix: []const u8) ![]const u8 {
     var result: std.ArrayList(u8) = .empty;
     for (names.name) |character| {
-        try result.append(arena, if (std.ascii.isAlphanumeric(character)) std.ascii.toUpper(character) else '_');
+        try result.append(allocator, if (std.ascii.isAlphanumeric(character)) std.ascii.toUpper(character) else '_');
     }
-    try result.appendSlice(arena, suffix);
-    return result.items;
+    try result.appendSlice(allocator, suffix);
+    return try result.toOwnedSlice(allocator);
 }
 
 //
 // The environment variable an app name's file directory override is named by, for a caller that has only the name.
 //
-pub fn appVariableName(arena: std.mem.Allocator, app_name: []const u8, comptime suffix: []const u8) ![]const u8 {
-    return variableName(arena, .{ .name = app_name, .title = app_name }, suffix);
+pub fn appVariableName(allocator: std.mem.Allocator, app_name: []const u8, comptime suffix: []const u8) ![]const u8 {
+    return variableName(allocator, .{ .name = app_name, .title = app_name }, suffix);
 }
 
 //
@@ -84,16 +84,16 @@ pub fn separator(platform: Platform) []const u8 {
 //
 // Joins path parts with a separator of the test's choosing, so a Windows path can be worked out on any machine.
 //
-pub fn join(arena: std.mem.Allocator, sep: []const u8, parts: []const []const u8) ![]const u8 {
+pub fn join(allocator: std.mem.Allocator, sep: []const u8, parts: []const []const u8) ![]const u8 {
     var result: std.ArrayList(u8) = .empty;
     for (parts, 0..) |part, index| {
         std.debug.assert(part.len > 0);
         if (index > 0) {
-            try result.appendSlice(arena, sep);
+            try result.appendSlice(allocator, sep);
         }
-        try result.appendSlice(arena, part);
+        try result.appendSlice(allocator, part);
     }
-    return result.items;
+    return try result.toOwnedSlice(allocator);
 }
 
 //

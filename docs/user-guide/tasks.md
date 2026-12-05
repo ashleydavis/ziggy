@@ -55,7 +55,7 @@ The `/ziggy:add-task` Claude Code command adds a task type to an app by followin
 
 ## Writing a handler
 
-A handler is a Zig function that takes the standard arguments of a task handler: the task services, its worker's timers, its worker's Io, an allocator, the task's context and the data the frontend queued it with, parsed into a payload type of the handler's own as a message's data is (see [Messages](messages.md#a-message-handler)), or `std.json.Value` for the data unparsed. It returns its result, which Ziggy turns into JSON, or `void` for none. Returning an error fails the task. The error message is the text the handler set with `services.fail_with(text)` before it returned, or else the error's own text (see [When a handler fails](messages.md#when-a-handler-fails)).
+A handler is a Zig function with this shape: the task services, its worker's timers, its worker's Io, an allocator, the task's context and the data the frontend queued it with. It parses the data itself, into a payload type of its own or `std.json.Value` for the data unparsed, and returns its result as JSON text, or null for none. Returning an error fails the task. The error message is the text the handler set with `services.fail_with(text)` before it returned, or else the error's own text (see [When a handler fails](messages.md#when-a-handler-fails)).
 
 ```zig
 const std = @import("std");
@@ -68,10 +68,11 @@ const Timers = ziggy.timers.Timers;
 //
 // The hello-world task: sends the frontend one output event while it runs, then completes with a result.
 //
-pub fn helloWorldTaskHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) ![]const u8 {
+pub fn helloWorldTaskHandler(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, data: std.json.Value) !?[]const u8 {
     _ = timers;
+    _ = allocator;
     _ = context;
-    _ = payload;
+    _ = data;
 
     // Sends the frontend an event while the task runs, which the frontend hears through window.ziggy.onTaskEvent.
     try services.sendEvent(io, allocator, .{
@@ -79,12 +80,13 @@ pub fn helloWorldTaskHandler(services: TaskServices, timers: Timers, io: std.Io,
         .text = "Hello world from a task",
     });
 
-    // Completes the task with its result, which Ziggy turns into JSON.
-    return "hello world task done";
+    // Completes the task with its result as JSON text, which Ziggy sends.
+    return try std.json.Stringify.valueAlloc(allocator, "hello world task done", .{ .emit_null_optional_fields = false });
 }
 ```
 
-Allocate what the result holds with `allocator`. Ziggy makes no promise about when it is freed, and it lasts at least until the task's result has been sent.
+- A handler that parses a payload type of its own does it with `std.json.parseFromValue(YourPayload, allocator, data, .{ .ignore_unknown_fields = true })`, gives `.{ .object = .empty }` when `data` is null and the payload is a struct, and frees the parse with `deinit` before it returns.
+- The result text, and anything put on a queue, comes from `allocator`. Ziggy frees the result text after sending it.
 
 The task's context holds plain values the task is started with:
 
@@ -194,7 +196,7 @@ pub fn pickFolderMessageHandler(services: HandlerServices, timers: Timers, io: s
 - These tasks run under the source `"request"`, so `cancelTasks("request")` cancels every one still running.
 - A message sent with `send` has no id and so no response: it fails with `MessageHasNoId` and nothing is queued.
 - The task is not one the frontend queued, so it sends no `task-completed` event of its own: its result reaches the frontend only as the message response.
-- A handler that takes the message unparsed (see [Messages](messages.md#taking-the-message-unparsed)) does the same by returning a `MessageResult` holding `.task`.
+- A handler that does not parse the message's data (see [Messages](messages.md#taking-the-message-unparsed)) does the same by returning `.{ .result = .{ .task = ... } }`.
 
 ## Threads and state
 

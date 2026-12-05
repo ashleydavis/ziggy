@@ -43,6 +43,8 @@ pub fn exec(allocator: std.mem.Allocator, io: std.Io, command: []const u8) !Exec
         else => false,
     };
     if (!succeeded) {
+        defer allocator.free(result.stdout);
+        defer allocator.free(result.stderr);
         return errors.throwError("Command failed: {s}\n{s}", .{ command, result.stderr });
     }
     return .{ .stdout = result.stdout, .stderr = result.stderr };
@@ -592,9 +594,12 @@ pub const IValidate = struct {
 // Runs the command and logs it, its failure and what the tool wrote to the log given.
 //
 pub fn execLogged(allocator: std.mem.Allocator, io: std.Io, log: ILog, tool: []const u8, command: []const u8, validate: ?IValidate) !ExecResult {
-    log.verbose(try std.fmt.allocPrint(allocator, "Executing {s} with command: \"{s}\"", .{ tool, command }));
+    const verbose_message = try std.fmt.allocPrint(allocator, "Executing {s} with command: \"{s}\"", .{ tool, command });
+    defer allocator.free(verbose_message);
+    log.verbose(verbose_message);
     return execLoggedInner(allocator, io, log, tool, command, validate) catch |err| {
         const msg = try std.fmt.allocPrint(allocator, "Failed to execute command: {s}", .{command});
+        defer allocator.free(msg);
         log.exception(msg, err);
         return errors.throwError("{s}", .{msg});
     };
@@ -605,17 +610,24 @@ pub fn execLogged(allocator: std.mem.Allocator, io: std.Io, log: ILog, tool: []c
 //
 fn execLoggedInner(allocator: std.mem.Allocator, io: std.Io, log: ILog, tool: []const u8, command: []const u8, validate: ?IValidate) !ExecResult {
     const result = try exec(allocator, io, command);
+    errdefer {
+        allocator.free(result.stdout);
+        allocator.free(result.stderr);
+    }
     log.tool(tool, .{ .stdout = result.stdout, .stderr = result.stderr });
     if (validate) |check| {
         const validationFailedReason = try check.function(check.context, allocator, io);
         if (validationFailedReason) |reason| {
             const msg = try std.fmt.allocPrint(allocator, "Validation failed for command: {s}\nReason: {s}", .{ command, reason });
+            defer allocator.free(msg);
             log.err(msg);
-            log.info(try std.fmt.allocPrint(allocator, "===\nCommand: {s}\nCommand stdout:\n{s}\nCommand stderr:\n{s}\n===", .{
+            const info_message = try std.fmt.allocPrint(allocator, "===\nCommand: {s}\nCommand stdout:\n{s}\nCommand stderr:\n{s}\n===", .{
                 command,
                 if (result.stdout.len > 0) result.stdout else "No output",
                 if (result.stderr.len > 0) result.stderr else "No error",
-            }));
+            });
+            defer allocator.free(info_message);
+            log.info(info_message);
             return errors.throwError("{s}", .{msg});
         }
     }

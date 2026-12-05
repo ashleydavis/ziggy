@@ -191,9 +191,7 @@ test "queue-backend singleton: calling setQueueBackend a second time replaces th
 
 test "IQueueBackend forwards every method to the implementation" {
     const console_log = MuteLog.init();
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
     const io = std.testing.io;
     var timer_list = TimerList.init();
     var backend: NoOpBackend = .{ .calls = 0 };

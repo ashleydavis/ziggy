@@ -28,7 +28,7 @@ pub const DoneResponse = struct {};
 // Handles test-result: hands the result the frontend computed for a remote control request to the connection waiting for it.
 //
 pub fn testResult(tests: *test_commands.TestCommands, io: std.Io, allocator: std.mem.Allocator, timers: Timers, request: TestResultRequest) !DoneResponse {
-    const result_json = try json.stringify(allocator, request.result);
+    const result_json = try std.json.Stringify.valueAlloc(allocator, request.result, .{ .emit_null_optional_fields = false });
     defer allocator.free(result_json);
     try tests.result(io, allocator, timers, request.requestId, result_json);
     return .{};

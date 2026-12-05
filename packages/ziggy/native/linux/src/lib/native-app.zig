@@ -363,14 +363,14 @@ fn start(native_app: *NativeApp) !void {
         return error.CoreCreateFailed;
     };
 
-    var theme_arena_state = std.heap.ArenaAllocator.init(std.heap.c_allocator);
-    defer theme_arena_state.deinit();
-    var theme_call = try queryTheme(native_app, theme_arena_state.allocator());
+    var theme_call = try queryTheme(native_app, std.heap.c_allocator);
+    defer native_message.freeCall(std.heap.c_allocator, theme_call);
     if (theme_call == .theme and std.mem.eql(u8, theme_call.theme.setting, "system")) {
         // The core takes the system's theme before it answers the next query, which goes to it on the same queue, so the web view is
         // made in the system's theme.
         followSystemTheme(native_app);
-        theme_call = try queryTheme(native_app, theme_arena_state.allocator());
+        native_message.freeCall(std.heap.c_allocator, theme_call);
+        theme_call = try queryTheme(native_app, std.heap.c_allocator);
     }
 
     // The web context is made after the core, so the theme it gives is applied to the web view as it is created.
@@ -832,10 +832,8 @@ fn deliverToWebView(native_app: *NativeApp, text: []const u8) void {
 // Does one call of the core's, and sends the core its result when it has one: at once, or, for a dialog or a screenshot, once it is done.
 //
 fn doCall(native_app: *NativeApp, text: []const u8, reply: u64) !void {
-    var arena_state = std.heap.ArenaAllocator.init(std.heap.c_allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    const call = try native_message.parse(arena, text);
+    const call = try native_message.parse(std.heap.c_allocator, text);
+    defer native_message.freeCall(std.heap.c_allocator, call);
     switch (call) {
         .quit => quitApplication(native_app),
         .menu_action => |action| try performAction(native_app, action),

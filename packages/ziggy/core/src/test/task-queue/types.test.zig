@@ -11,23 +11,25 @@ test "TaskStatus.toString returns the enum values" {
 }
 
 test "eventTypeOf returns the string type of an object event" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-    const typed = try std.json.parseFromSliceLeaky(std.json.Value, allocator, "{\"type\":\"replicate-progress\",\"progress\":\"x\"}", .{});
+    const allocator = std.testing.allocator;
+    var typed_parsed = try std.json.parseFromSlice(std.json.Value, allocator, "{\"type\":\"replicate-progress\",\"progress\":\"x\"}", .{});
+    defer typed_parsed.deinit();
+    const typed = typed_parsed.value;
     try std.testing.expectEqualStrings("replicate-progress", types.eventTypeOf(typed).?);
-    const untyped = try std.json.parseFromSliceLeaky(std.json.Value, allocator, "{\"progress\":\"x\"}", .{});
+    var untyped_parsed = try std.json.parseFromSlice(std.json.Value, allocator, "{\"progress\":\"x\"}", .{});
+    defer untyped_parsed.deinit();
+    const untyped = untyped_parsed.value;
     try std.testing.expect(types.eventTypeOf(untyped) == null);
-    const number_type = try std.json.parseFromSliceLeaky(std.json.Value, allocator, "{\"type\":5}", .{});
+    var number_type_parsed = try std.json.parseFromSlice(std.json.Value, allocator, "{\"type\":5}", .{});
+    defer number_type_parsed.deinit();
+    const number_type = number_type_parsed.value;
     try std.testing.expect(types.eventTypeOf(number_type) == null);
     try std.testing.expect(types.eventTypeOf(.{ .string = "type" }) == null);
     try std.testing.expect(types.eventTypeOf(.null) == null);
 }
 
 test "ITaskResult round-trips through JSON" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
+    const allocator = std.testing.allocator;
     const result: types.ITaskResult = .{
         .taskId = "t1",
         .status = .Failed,
@@ -38,7 +40,10 @@ test "ITaskResult round-trips through JSON" {
         .inputs = .{ .string = "in" },
     };
     const json = try std.json.Stringify.valueAlloc(allocator, result, .{});
-    const parsed = try std.json.parseFromSliceLeaky(types.ITaskResult, allocator, json, .{});
+    defer allocator.free(json);
+    var parsed_result = try std.json.parseFromSlice(types.ITaskResult, allocator, json, .{});
+    defer parsed_result.deinit();
+    const parsed = parsed_result.value;
     try std.testing.expectEqualStrings("t1", parsed.taskId);
     try std.testing.expectEqual(types.TaskStatus.Failed, parsed.status);
     try std.testing.expectEqualStrings("boom", parsed.@"error".?.message);

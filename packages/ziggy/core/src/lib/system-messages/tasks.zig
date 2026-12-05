@@ -34,7 +34,7 @@ pub const DoneResponse = struct {};
 // Handles add-task: queues the task the frontend's add-task message names.
 //
 pub fn addTask(pool: *worker_pool.WorkerPool, io: std.Io, allocator: std.mem.Allocator, log: ILog, request: AddTaskRequest) !DoneResponse {
-    const data_json = try json.stringify(allocator, request.data);
+    const data_json = try std.json.Stringify.valueAlloc(allocator, request.data, .{ .emit_null_optional_fields = false });
     defer allocator.free(data_json);
     try pool.addTask(io, allocator, log, request.taskId, request.taskType, request.source, data_json, request.priority orelse .background, null);
     return .{};

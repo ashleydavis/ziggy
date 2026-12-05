@@ -282,9 +282,7 @@ pub const ConsoleLog = struct {
         // A log function is given no allocator, so the line is built with one made for the call.
         var thread_allocator: ThreadAllocator = .init;
         defer thread_allocator.deinit();
-        var arena_state = std.heap.ArenaAllocator.init(thread_allocator.allocator());
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
+        const allocator = thread_allocator.allocator();
         switch (line.level) {
             .info => console.log(line.message),
             .verbose => if (self.verbose_enabled) {
@@ -305,23 +303,29 @@ pub const ConsoleLog = struct {
             },
             .tool => if (self.tools_enabled) {
                 if (line.tool_output) |output| {
-                    writeToolStream(arena, line.message, "stdout", output.stdout);
-                    writeToolStream(arena, line.message, "stderr", output.stderr);
+                    writeToolStream(allocator, line.message, "stdout", output.stdout);
+                    writeToolStream(allocator, line.message, "stderr", output.stderr);
                 }
             },
-            .event => console.log(std.fmt.allocPrint(arena, "[EVENT] {s}", .{line.message}) catch @panic("out of memory writing a log line")),
+            .event => {
+                const event_line = std.fmt.allocPrint(allocator, "[EVENT] {s}", .{line.message}) catch @panic("out of memory writing a log line");
+                defer allocator.free(event_line);
+                console.log(event_line);
+            },
         }
     }
 
     //
     // Writes `== <tool> <stream> ==` and what the tool wrote to it, when it wrote anything.
     //
-    fn writeToolStream(arena: std.mem.Allocator, tool_name: []const u8, stream: []const u8, text: ?[]const u8) void {
+    fn writeToolStream(allocator: std.mem.Allocator, tool_name: []const u8, stream: []const u8, text: ?[]const u8) void {
         const written = text orelse return;
         if (written.len == 0) {
             return;
         }
-        console.log(std.fmt.allocPrint(arena, "== {s} {s} ==\n{s}", .{ tool_name, stream, written }) catch @panic("out of memory writing a log line"));
+        const line = std.fmt.allocPrint(allocator, "== {s} {s} ==\n{s}", .{ tool_name, stream, written }) catch @panic("out of memory writing a log line");
+        defer allocator.free(line);
+        console.log(line);
     }
 
     //
@@ -391,9 +395,9 @@ pub const ConsoleLog = struct {
         // A log function is given no allocator, so the chain, however long, is written with one made for the call.
         var thread_allocator: ThreadAllocator = .init;
         defer thread_allocator.deinit();
-        var arena_state = std.heap.ArenaAllocator.init(thread_allocator.allocator());
-        defer arena_state.deinit();
-        const chain = wrapped_error.formatErrorChain(arena_state.allocator(), err) catch @panic("out of memory writing an error");
+        const allocator = thread_allocator.allocator();
+        const chain = wrapped_error.formatErrorChain(allocator, err) catch @panic("out of memory writing an error");
+        defer allocator.free(chain);
         self.writeLine(.{
             .level = .exception,
             .message = message,

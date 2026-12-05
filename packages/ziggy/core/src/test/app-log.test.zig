@@ -63,6 +63,7 @@ fn configureLogOnCreate(services: HandlerServices, timers: Timers, io: std.Io, a
         services.log.verboseEnabled(),
         second,
     });
+    defer allocator.free(event);
     try services.sendEvent(io, allocator, event);
 }
 
@@ -72,7 +73,9 @@ fn configureLogOnCreate(services: HandlerServices, timers: Timers, io: std.Io, a
 fn sendArgumentsOnCreate(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, arguments: []const []const u8) !void {
     _ = timers;
     const listed = try std.json.Stringify.valueAlloc(allocator, arguments, .{});
+    defer allocator.free(listed);
     const event = try std.fmt.allocPrint(allocator, "{{\"arguments\":{s}}}", .{listed});
+    defer allocator.free(event);
     try services.sendEvent(io, allocator, event);
 }
 
@@ -160,25 +163,27 @@ const unnamed_app = ziggy.core.App(.{
 //
 // The environment a test that starts a named app gives the core, so the app's config and state files go in directories of the test's own
 // under the fake native app's data directory, and no test reads or writes the developer's own files. The process's own environment is
-// copied in first, so the platform rules that read HOME or XDG find them. The map and everything it points at live in the arena.
+// copied in first, so the platform rules that read HOME or XDG find them. The map owns copies of the names and paths.
 //
 fn testFileDirectories(
     allocator: std.mem.Allocator,
-    arena: std.mem.Allocator,
+    paths_allocator: std.mem.Allocator,
     native_app: *FakeNativeApp,
     app_name: []const u8,
 ) !std.process.Environ.Map {
     var map = try std.testing.environ.createMap(allocator);
     errdefer map.deinit();
     const data_dir = std.mem.sliceTo(&native_app.data_dir_path, 0);
-    try map.put(
-        try ziggy.config_state.platform.appVariableName(arena, app_name, "_CONFIG_DIR"),
-        try std.fs.path.join(arena, &.{ data_dir, "config" }),
-    );
-    try map.put(
-        try ziggy.config_state.platform.appVariableName(arena, app_name, "_STATE_DIR"),
-        try std.fs.path.join(arena, &.{ data_dir, "state" }),
-    );
+    const config_key = try ziggy.config_state.platform.appVariableName(paths_allocator, app_name, "_CONFIG_DIR");
+    defer paths_allocator.free(config_key);
+    const config_dir = try std.fs.path.join(paths_allocator, &.{ data_dir, "config" });
+    defer paths_allocator.free(config_dir);
+    try map.put(config_key, config_dir);
+    const state_key = try ziggy.config_state.platform.appVariableName(paths_allocator, app_name, "_STATE_DIR");
+    defer paths_allocator.free(state_key);
+    const state_dir = try std.fs.path.join(paths_allocator, &.{ data_dir, "state" });
+    defer paths_allocator.free(state_dir);
+    try map.put(state_key, state_dir);
     return map;
 }
 
@@ -210,9 +215,7 @@ test "an app with a name has its two log files in the logs directory of its data
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    var environ_map = try testFileDirectories(std.testing.allocator, arena_state.allocator(), &native_app, "logged-app");
+    var environ_map = try testFileDirectories(std.testing.allocator, std.testing.allocator, &native_app, "logged-app");
     defer environ_map.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
@@ -240,9 +243,7 @@ test "a new-window message writes the started window's process id to the log at 
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    var environ_map = try testFileDirectories(std.testing.allocator, arena_state.allocator(), &native_app, "logged-app");
+    var environ_map = try testFileDirectories(std.testing.allocator, std.testing.allocator, &native_app, "logged-app");
     defer environ_map.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
@@ -268,9 +269,7 @@ test "an app's log files go in the logs directory of the directory <NAME>_LOG_DI
     // The core is given the environment of the thread that starts it.
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    var environ_map = try testFileDirectories(std.testing.allocator, arena_state.allocator(), &native_app, "logged-app");
+    var environ_map = try testFileDirectories(std.testing.allocator, std.testing.allocator, &native_app, "logged-app");
     defer environ_map.deinit();
     try environ_map.put("LOGGED_APP_LOG_DIR", elsewhere);
     ziggy.utils.process_env.setEnvironMap(&environ_map);
@@ -290,9 +289,7 @@ test "configureLog turns on the verbose lines of an app's file log once, and a s
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    var environ_map = try testFileDirectories(std.testing.allocator, arena_state.allocator(), &native_app, "configured-app");
+    var environ_map = try testFileDirectories(std.testing.allocator, std.testing.allocator, &native_app, "configured-app");
     defer environ_map.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
@@ -357,9 +354,7 @@ test "the core does not start, and on_create is not called, when the app's log f
     const data_dir = try std.fmt.bufPrintZ(&path_buffer, "{s}/a-file/data", .{std.mem.sliceTo(&native_app.data_dir_path, 0)});
     var config = native_app.config(1, 1);
     config.data_dir = data_dir.ptr;
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    var environ_map = try testFileDirectories(std.testing.allocator, arena_state.allocator(), &native_app, "failing-app");
+    var environ_map = try testFileDirectories(std.testing.allocator, std.testing.allocator, &native_app, "failing-app");
     defer environ_map.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);

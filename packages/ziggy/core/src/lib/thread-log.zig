@@ -79,16 +79,16 @@ pub const QueueLog = struct {
         // The ILog functions are given no allocator either, so the line is built with an allocator made for the call.
         var thread_allocator: ThreadAllocator = .init;
         defer thread_allocator.deinit();
-        var arena_state = std.heap.ArenaAllocator.init(thread_allocator.allocator());
-        defer arena_state.deinit();
-        const text = worker_messages.encode(arena_state.allocator(), worker_messages.IWorkerLogMessage{
+        const allocator = thread_allocator.allocator();
+        const text = worker_messages.encode(allocator, worker_messages.IWorkerLogMessage{
             .level = level,
             .message = message,
             .@"error" = error_text,
             .toolData = tool_data,
         }) catch @panic("out of memory sending a log line");
+        defer allocator.free(text);
         var threaded: std.Io.Threaded = .init_single_threaded;
-        threaded.allocator = arena_state.allocator();
+        threaded.allocator = allocator;
         defer threaded.deinit();
         self.queue.post(threaded.io(), self.from, text) catch @panic("out of memory sending a log line");
     }
@@ -202,14 +202,14 @@ pub const QueueLog = struct {
         // The ILog functions are given no allocator either, so the line is built with an allocator made for the call.
         var thread_allocator: ThreadAllocator = .init;
         defer thread_allocator.deinit();
-        var arena_state = std.heap.ArenaAllocator.init(thread_allocator.allocator());
-        defer arena_state.deinit();
-        const text = worker_messages.encode(arena_state.allocator(), worker_messages.IWorkerConsoleMessage{
+        const allocator = thread_allocator.allocator();
+        const text = worker_messages.encode(allocator, worker_messages.IWorkerConsoleMessage{
             .stream = @tagName(stream),
             .line = line,
         }) catch @panic("out of memory sending a console line");
+        defer allocator.free(text);
         var threaded: std.Io.Threaded = .init_single_threaded;
-        threaded.allocator = arena_state.allocator();
+        threaded.allocator = allocator;
         defer threaded.deinit();
         self.queue.post(threaded.io(), self.from, text) catch @panic("out of memory sending a console line");
     }

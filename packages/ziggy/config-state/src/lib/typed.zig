@@ -20,7 +20,7 @@ pub const FileKind = enum {
 //
 pub fn decode(
     comptime T: type,
-    arena: std.mem.Allocator,
+    allocator: std.mem.Allocator,
     file: FileKind,
     key_path: []const u8,
     value: ?std.json.Value,
@@ -57,16 +57,18 @@ pub fn decode(
                 if (found != .string) {
                     return wrongKind(T, file, key_path, found);
                 }
-                return try arena.dupe(u8, found.string);
+                return try allocator.dupe(u8, found.string);
             }
             if (pointer.size == .slice) {
                 const found = value orelse return absent(T, file, key_path);
                 if (found != .array) {
                     return wrongKind(T, file, key_path, found);
                 }
-                const items = try arena.alloc(pointer.child, found.array.items.len);
+                const items = try allocator.alloc(pointer.child, found.array.items.len);
                 for (found.array.items, 0..) |item, index| {
-                    items[index] = try decode(pointer.child, arena, file, try indexedKeyPath(arena, key_path, index), item);
+                    const item_path = try indexedKeyPath(allocator, key_path, index);
+                    defer allocator.free(item_path);
+                    items[index] = try decode(pointer.child, allocator, file, item_path, item);
                 }
                 return items;
             }
@@ -86,7 +88,7 @@ pub fn decode(
             if (value == null or value.? == .null) {
                 return null;
             }
-            return try decode(optional.child, arena, file, key_path, value);
+            return try decode(optional.child, allocator, file, key_path, value);
         },
         .array => |array| {
             const found = value orelse return absent(T, file, key_path);
@@ -99,7 +101,9 @@ pub fn decode(
             }
             var result: T = undefined;
             for (found.array.items, 0..) |item, index| {
-                result[index] = try decode(array.child, arena, file, try indexedKeyPath(arena, key_path, index), item);
+                const item_path = try indexedKeyPath(allocator, key_path, index);
+                defer allocator.free(item_path);
+                result[index] = try decode(array.child, allocator, file, item_path, item);
             }
             return result;
         },
@@ -113,9 +117,10 @@ pub fn decode(
             const object = value.?.object;
             var result: T = undefined;
             inline for (structure.fields) |field| {
-                const field_path = try extendedKeyPath(arena, key_path, field.name);
+                const field_path = try extendedKeyPath(allocator, key_path, field.name);
+                defer allocator.free(field_path);
                 if (object.get(field.name)) |field_value| {
-                    @field(result, field.name) = try decode(field.type, arena, file, field_path, field_value);
+                    @field(result, field.name) = try decode(field.type, allocator, file, field_path, field_value);
                 }
                 else if (field.default_value_ptr) |default_value_ptr| {
                     @field(result, field.name) = @as(*const field.type, @ptrCast(@alignCast(default_value_ptr))).*;
@@ -137,7 +142,7 @@ pub fn decode(
 // Converts a value of the type the caller gives into the value a file holds, or null when a null removes the key.
 //
 pub fn encode(
-    arena: std.mem.Allocator,
+    allocator: std.mem.Allocator,
     file: FileKind,
     key_path: []const u8,
     value: anytype,
@@ -162,12 +167,14 @@ pub fn encode(
         },
         .pointer => |pointer| {
             if (pointer.size == .slice and pointer.child == u8) {
-                return .{ .string = try arena.dupe(u8, value) };
+                return .{ .string = try allocator.dupe(u8, value) };
             }
             if (pointer.size == .slice) {
-                var result: std.json.Array = .init(arena);
+                var result: std.json.Array = .init(allocator);
                 for (value, 0..) |item, index| {
-                    const encoded = try encode(arena, file, try indexedKeyPath(arena, key_path, index), item);
+                    const item_path = try indexedKeyPath(allocator, key_path, index);
+                    defer allocator.free(item_path);
+                    const encoded = try encode(allocator, file, item_path, item);
                     try result.append(encoded orelse .null);
                 }
                 return .{ .array = result };
@@ -175,28 +182,32 @@ pub fn encode(
             if (pointer.size == .one and @typeInfo(pointer.child) == .array) {
                 if (@typeInfo(pointer.child).array.child == u8) {
                     const text: []const u8 = value;
-                    return .{ .string = try arena.dupe(u8, text) };
+                    return .{ .string = try allocator.dupe(u8, text) };
                 }
-                var result: std.json.Array = .init(arena);
+                var result: std.json.Array = .init(allocator);
                 for (value, 0..) |item, index| {
-                    const encoded = try encode(arena, file, try indexedKeyPath(arena, key_path, index), item);
+                    const item_path = try indexedKeyPath(allocator, key_path, index);
+                    defer allocator.free(item_path);
+                    const encoded = try encode(allocator, file, item_path, item);
                     try result.append(encoded orelse .null);
                 }
                 return .{ .array = result };
             }
             return unsupported(T);
         },
-        .@"enum" => return .{ .string = @tagName(value) },
+        .@"enum" => return .{ .string = try allocator.dupe(u8, @tagName(value)) },
         .optional => {
             if (value) |inner| {
-                return try encode(arena, file, key_path, inner);
+                return try encode(allocator, file, key_path, inner);
             }
             return null;
         },
         .array => {
-            var result: std.json.Array = .init(arena);
+            var result: std.json.Array = .init(allocator);
             for (value, 0..) |item, index| {
-                const encoded = try encode(arena, file, try indexedKeyPath(arena, key_path, index), item);
+                const item_path = try indexedKeyPath(allocator, key_path, index);
+                defer allocator.free(item_path);
+                const encoded = try encode(allocator, file, item_path, item);
                 try result.append(encoded orelse .null);
             }
             return .{ .array = result };
@@ -204,17 +215,87 @@ pub fn encode(
         .@"struct" => |structure| {
             var object: std.json.ObjectMap = .empty;
             inline for (structure.fields) |field| {
-                const encoded = try encode(arena, file, try extendedKeyPath(arena, key_path, field.name), @field(value, field.name));
+                const field_path = try extendedKeyPath(allocator, key_path, field.name);
+                defer allocator.free(field_path);
+                const encoded = try encode(allocator, file, field_path, @field(value, field.name));
                 if (encoded) |encoded_value| {
                     // A null field is left out: TOML has no null.
                     if (encoded_value != .null) {
-                        try object.put(arena, field.name, encoded_value);
+                        // The table owns its keys, so a field name from the
+                        // type is copied rather than borrowed.
+                        const key = try allocator.dupe(u8, field.name);
+                        object.put(allocator, key, encoded_value) catch |err| {
+                            allocator.free(key);
+                            return err;
+                        };
                     }
                 }
             }
             return .{ .object = object };
         },
         else => return unsupported(T),
+    }
+}
+
+//
+// Returns a deep copy of a file value, so the caller can own it after the tree it came from is freed.
+//
+pub fn cloneValue(allocator: std.mem.Allocator, value: std.json.Value) !std.json.Value {
+    switch (value) {
+        .null => return .null,
+        .bool => |boolean| return .{ .bool = boolean },
+        .integer => |integer| return .{ .integer = integer },
+        .float => |float| return .{ .float = float },
+        .number_string => |text| return .{ .number_string = try allocator.dupe(u8, text) },
+        .string => |text| return .{ .string = try allocator.dupe(u8, text) },
+        .array => |array| {
+            var result = std.json.Array.init(allocator);
+            errdefer freeValue(allocator, .{ .array = result });
+            try result.ensureTotalCapacity(array.items.len);
+            for (array.items) |item| {
+                result.appendAssumeCapacity(try cloneValue(allocator, item));
+            }
+            return .{ .array = result };
+        },
+        .object => |object| {
+            var result: std.json.ObjectMap = .empty;
+            errdefer freeValue(allocator, .{ .object = result });
+            try result.ensureTotalCapacity(allocator, object.count());
+            var iterator = object.iterator();
+            while (iterator.next()) |entry| {
+                const key = try allocator.dupe(u8, entry.key_ptr.*);
+                errdefer allocator.free(key);
+                const cloned = try cloneValue(allocator, entry.value_ptr.*);
+                result.putAssumeCapacity(key, cloned);
+            }
+            return .{ .object = result };
+        },
+    }
+}
+
+//
+// Frees a value made by cloneValue or encode, including every string, key, list and table it owns.
+//
+pub fn freeValue(allocator: std.mem.Allocator, value: std.json.Value) void {
+    switch (value) {
+        .null, .bool, .integer, .float => {},
+        .number_string, .string => |text| allocator.free(text),
+        .array => |array| {
+            for (array.items) |item| {
+                freeValue(allocator, item);
+            }
+            var owned = array;
+            owned.deinit();
+        },
+        .object => |object| {
+            var owned = object;
+            var iterator = owned.iterator();
+            while (iterator.next()) |entry| {
+                allocator.free(entry.key_ptr.*);
+                freeValue(allocator, entry.value_ptr.*);
+            }
+            owned.deinit(allocator);
+        },
     }
 }
 
@@ -270,17 +351,17 @@ fn type_name(comptime T: type) []const u8 {
 //
 // The key path of a struct field.
 //
-pub fn extendedKeyPath(arena: std.mem.Allocator, key_path: []const u8, key: []const u8) ![]const u8 {
+pub fn extendedKeyPath(allocator: std.mem.Allocator, key_path: []const u8, key: []const u8) ![]const u8 {
     std.debug.assert(key.len > 0);
     if (key_path.len == 0) {
-        return arena.dupe(u8, key);
+        return allocator.dupe(u8, key);
     }
-    return std.mem.concat(arena, u8, &.{ key_path, ".", key });
+    return std.mem.concat(allocator, u8, &.{ key_path, ".", key });
 }
 
 //
 // The key path of a list element.
 //
-fn indexedKeyPath(arena: std.mem.Allocator, key_path: []const u8, index: usize) ![]const u8 {
-    return std.fmt.allocPrint(arena, "{s}[{d}]", .{ key_path, index });
+fn indexedKeyPath(allocator: std.mem.Allocator, key_path: []const u8, index: usize) ![]const u8 {
+    return std.fmt.allocPrint(allocator, "{s}[{d}]", .{ key_path, index });
 }

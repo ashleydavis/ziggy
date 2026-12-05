@@ -23,7 +23,8 @@ pub const RandomUuidGenerator = struct {
     };
 
     //
-    // Generates a random version 4 UUID, formatted like `uuidv4()` (lower case hex with dashes).
+    // Generates a random version 4 UUID, formatted like `uuidv4()` (lower case hex with dashes). The string is allocated with
+    // `allocator`, and the caller owns it and frees it with the same allocator.
     //
     pub fn generate(self: *RandomUuidGenerator, allocator: std.mem.Allocator, io: std.Io) ![]const u8 {
         _ = self;

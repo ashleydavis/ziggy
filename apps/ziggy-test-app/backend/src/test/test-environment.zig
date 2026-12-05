@@ -10,8 +10,6 @@ const ziggy = @import("ziggy");
 // temporary directory.
 //
 pub const TestEnvironment = struct {
-    // Holds the environment's names and paths, so they live as long as the map does.
-    arena: std.heap.ArenaAllocator,
     // The environment the core reads.
     map: std.process.Environ.Map,
 };
@@ -22,21 +20,24 @@ pub const TestEnvironment = struct {
 pub fn useTestEnvironment(allocator: std.mem.Allocator, tmp_dir: std.testing.TmpDir) !*TestEnvironment {
     const environment = try allocator.create(TestEnvironment);
     errdefer allocator.destroy(environment);
-    environment.arena = .init(allocator);
-    errdefer environment.arena.deinit();
-    const arena = environment.arena.allocator();
     environment.map = try std.testing.environ.createMap(allocator);
     errdefer environment.map.deinit();
 
-    const directory_path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, ".", arena);
-    try environment.map.put(
-        try ziggy.config_state.platform.appVariableName(arena, "ziggy-test-app", "_CONFIG_DIR"),
-        try std.fs.path.join(arena, &.{ directory_path, "config" }),
-    );
-    try environment.map.put(
-        try ziggy.config_state.platform.appVariableName(arena, "ziggy-test-app", "_STATE_DIR"),
-        try std.fs.path.join(arena, &.{ directory_path, "state" }),
-    );
+    const directory_path = try tmp_dir.dir.realPathFileAlloc(std.testing.io, ".", allocator);
+    defer allocator.free(directory_path);
+
+    const config_path = try std.fs.path.join(allocator, &.{ directory_path, "config" });
+    defer allocator.free(config_path);
+    const config_name = try ziggy.config_state.platform.appVariableName(allocator, "ziggy-test-app", "_CONFIG_DIR");
+    defer allocator.free(config_name);
+    try environment.map.put(config_name, config_path);
+
+    const state_path = try std.fs.path.join(allocator, &.{ directory_path, "state" });
+    defer allocator.free(state_path);
+    const state_name = try ziggy.config_state.platform.appVariableName(allocator, "ziggy-test-app", "_STATE_DIR");
+    defer allocator.free(state_name);
+    try environment.map.put(state_name, state_path);
+
     ziggy.utils.process_env.setEnvironMap(&environment.map);
     return environment;
 }
@@ -47,6 +48,5 @@ pub fn useTestEnvironment(allocator: std.mem.Allocator, tmp_dir: std.testing.Tmp
 pub fn freeTestEnvironment(allocator: std.mem.Allocator, environment: *TestEnvironment) void {
     ziggy.utils.process_env.setEnvironMap(null);
     environment.map.deinit();
-    environment.arena.deinit();
     allocator.destroy(environment);
 }

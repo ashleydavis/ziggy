@@ -56,7 +56,7 @@ pub const MessageResult = union(enum) {
 };
 
 //
-// What a message handler, as wrapNamed made it, did with a message: what the handler returned, or the text of the error response for
+// What a message handler did with a message: what the handler returned, or the text of the error response for
 // data that did not fit the handler's payload type (the handler then did not run).
 //
 pub const HandlerOutcome = union(enum) {
@@ -79,20 +79,14 @@ pub const ReplyTarget = struct {
 };
 
 //
-// A message handler as the main thread calls it: wrapNamed turns a handler of any form into one, which parses the message's data into
-// the handler's payload type and turns what the handler returns into the message response. `reply` is given only to a handler whose
-// entry takes a reply (see MessageEntry), and is null for every other.
-//
-pub const WrappedHandler = *const fn (services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: Message, reply: ?ReplyTarget) anyerror!HandlerOutcome;
-
-//
-// A message name and its wrapped handler, as App lists the app's messages.
+// A message name and its handler, as App lists the app's messages. The handler parses the message's data into its own payload type and
+// returns the message's response. `reply` is given only to a handler whose entry takes a reply, and is null for every other.
 //
 pub const MessageEntry = struct {
     // The message's name.
     name: []const u8,
-    // Its handler, wrapped.
-    handler: WrappedHandler,
+    // Its handler.
+    handler: *const fn (services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: Message, reply: ?ReplyTarget) anyerror!HandlerOutcome,
     // Whether the handler takes a Reply, so the main thread records the message before it runs.
     takes_reply: bool,
 };
@@ -151,10 +145,9 @@ pub fn Reply(comptime T: type) type {
         // Sends the response `value`. The Io and the allocator are the calling thread's own, and the allocator is used only during the call.
         //
         pub fn send(self: @This(), io: std.Io, allocator: std.mem.Allocator, value: T) !void {
-            var arena_state = std.heap.ArenaAllocator.init(allocator);
-            defer arena_state.deinit();
-            const response_json = if (T == void) "null" else try json.stringify(arena_state.allocator(), value);
-            try postLaterReply(io, self.target, arena_state.allocator(), json.Raw{
+            const response_json = if (T == void) "null" else try std.json.Stringify.valueAlloc(allocator, value, .{ .emit_null_optional_fields = false });
+            defer if (T != void) allocator.free(response_json);
+            try postLaterReply(io, self.target, allocator, json.Raw{
                 .text = response_json,
             }, null);
         }
@@ -165,9 +158,7 @@ pub fn Reply(comptime T: type) type {
         //
         pub fn fail(self: @This(), io: std.Io, allocator: std.mem.Allocator, text: []const u8) !void {
             std.debug.assert(text.len > 0);
-            var arena_state = std.heap.ArenaAllocator.init(allocator);
-            defer arena_state.deinit();
-            try postLaterReply(io, self.target, arena_state.allocator(), null, text);
+            try postLaterReply(io, self.target, allocator, null, text);
         }
     };
 }
@@ -175,130 +166,50 @@ pub fn Reply(comptime T: type) type {
 //
 // Posts a later response to the main thread's queue, with the calling thread's Io: the data, or the error text.
 //
-fn postLaterReply(io: std.Io, target: ReplyTarget, arena: std.mem.Allocator, data: ?json.Raw, error_text: ?[]const u8) !void {
-    const text = if (error_text) |reason| try json.stringify(arena, .{
+fn postLaterReply(io: std.Io, target: ReplyTarget, allocator: std.mem.Allocator, data: ?json.Raw, error_text: ?[]const u8) !void {
+    const text = if (error_text) |reason| try json.stringify(allocator, .{
         .type = "later-reply",
         .serial = target.serial,
         .@"error" = reason,
-    }) else try json.stringify(arena, .{
+    }) else try json.stringify(allocator, .{
         .type = "later-reply",
         .serial = target.serial,
         .data = data.?,
     });
+    defer allocator.free(text);
     try target.queue.post(io, from_core, text);
 }
 
-//
-// Wraps a message handler in the function the main thread calls. `label` names the handler in a compile error, such as
-// `the message "hello-world"`. Every handler takes the standard arguments (services, timers, io, allocator), then its payload, and is
-// one of
-//
-//   fn (services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: Payload) !Result
-//   the same returning !ziggy.core.Response(Result)
-//   the same with a reply after the payload, reply: ziggy.core.Reply(Result), returning !ziggy.core.Response(Result)
-//   the same with the payload message: ziggy.core.Message, returning !ziggy.core.MessageResult
-//
-// Payload is the type the message's data is parsed into (a struct, or any type std.json can parse into). A Result is turned into the
-// JSON of the message response, and void is a response holding null. An Response gives the response at once, with a task or later (see
-// Response), and only a handler that takes a reply may give it later. Fields of the data that Payload does not have are ignored, and data
-// that is null is parsed as an empty object when Payload is a struct, so a payload with no fields, or with every field optional or given
-// a default, needs no data. The last form gets the message unparsed, with its name and id, and returns a MessageResult.
-//
-pub fn wrapNamed(comptime label: []const u8, comptime handler: anytype) MessageEntry {
-    const Handler = @TypeOf(handler);
-    const forms = "fn (services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, payload: YourPayload) !YourResult, the same returning !ziggy.core.Response(YourResult), the same with a sixth parameter reply: ziggy.core.Reply(YourResult), or the same with the payload message: ziggy.core.Message returning !ziggy.core.MessageResult";
-    if (@typeInfo(Handler) != .@"fn") {
-        @compileError("ziggy.core: the handler of " ++ label ++ " is not a function. A message handler is " ++ forms ++ ".");
-    }
-    const info = @typeInfo(Handler).@"fn";
-    const takes_reply = info.params.len == 6 and info.params[5].type != null and @typeInfo(info.params[5].type.?) == .@"struct" and @hasDecl(info.params[5].type.?, "ziggy_reply_of");
-    if ((info.params.len != 5 and !takes_reply) or info.params[0].type != HandlerServices or info.params[1].type != Timers or info.params[2].type != std.Io or info.params[3].type != std.mem.Allocator or info.params[4].type == null) {
-        @compileError("ziggy.core: the handler of " ++ label ++ " has the wrong parameters. A message handler is " ++ forms ++ ".");
-    }
-    const Payload = info.params[4].type.?;
-    const Return = info.return_type orelse {
-        @compileError("ziggy.core: the handler of " ++ label ++ " must name its return type.");
-    };
-    const returns_error = @typeInfo(Return) == .error_union;
-    const Result = if (returns_error) @typeInfo(Return).error_union.payload else Return;
-    const returns_answer = @typeInfo(Result) == .@"union" and @hasDecl(Result, "ziggy_response_of");
-    if (Payload == Message and (takes_reply or Result != MessageResult)) {
-        @compileError("ziggy.core: the handler of " ++ label ++ " takes ziggy.core.Message, so it takes no reply and must return ziggy.core.MessageResult.");
-    }
-    if (takes_reply and !(returns_answer and Result.ziggy_response_of == info.params[5].type.?.ziggy_reply_of)) {
-        @compileError("ziggy.core: the handler of " ++ label ++ " takes a ziggy.core.Reply(T), so it must return ziggy.core.Response(T) of the same T.");
-    }
-    const wrapped = struct {
-        fn call(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: Message, reply: ?ReplyTarget) anyerror!HandlerOutcome {
-            if (Payload == Message) {
-                return .{
-                    .result = if (returns_error) try handler(services, timers, io, allocator, message) else handler(services, timers, io, allocator, message),
-                };
-            }
-            const payload = switch (try parsePayload(Payload, allocator, message.data)) {
-                .parsed => |value| value,
-                .invalid => |text| {
-                    return .{
-                        .invalid_data = text,
-                    };
-                },
-            };
-            if (takes_reply) {
-                const ReplyType = info.params[5].type.?;
-                const handle: ReplyType = .{
-                    .target = reply.?,
-                };
-                const returned = if (returns_error) try handler(services, timers, io, allocator, payload, handle) else handler(services, timers, io, allocator, payload, handle);
-                return .{
-                    .result = try responseResult(Result, allocator, returned, true),
-                };
-            }
-            const result = if (returns_error) try handler(services, timers, io, allocator, payload) else handler(services, timers, io, allocator, payload);
-            if (returns_answer) {
-                return .{
-                    .result = try responseResult(Result, allocator, result, false),
-                };
-            }
-            if (Result == void) {
-                return .{
-                    .result = .none,
-                };
-            }
-            return .{
-                .result = .{
-                    .response = try json.stringify(allocator, result),
-                },
-            };
-        }
-    };
-    return .{
-        .name = "",
-        .handler = wrapped.call,
-        .takes_reply = takes_reply,
-    };
-}
 
 //
 // A payload parsed from a message's data, or the text of the error response when the data did not fit.
 //
 pub fn Parsed(comptime Payload: type) type {
     return union(enum) {
-        // The payload.
-        parsed: Payload,
+        // The payload, which holds the memory the parse allocated.
+        parsed: std.json.Parsed(Payload),
         // How the data did not fit, starting with InvalidMessageData, allocated with the allocator.
         invalid: []const u8,
+
+        // Frees the memory the parse allocated. Call it once the payload is no longer used.
+        pub fn deinit(self: @This()) void {
+            switch (self) {
+                .parsed => |parsed| parsed.deinit(),
+                .invalid => {},
+            }
+        }
     };
 }
 
 //
-// Parses a message's data into the payload type, as wrapNamed does for a handler: data that is null is an empty object when Payload is
+// Parses a message's data into the payload type, as a handler does for its payload: data that is null is an empty object when Payload is
 // a struct, and fields Payload does not have are ignored.
 //
 pub fn parsePayload(comptime Payload: type, allocator: std.mem.Allocator, message_data: std.json.Value) !Parsed(Payload) {
     const data: std.json.Value = if (message_data == .null and @typeInfo(Payload) == .@"struct") .{
         .object = .empty,
     } else message_data;
-    const payload = std.json.parseFromValueLeaky(Payload, allocator, data, .{
+    const payload = std.json.parseFromValue(Payload, allocator, data, .{
         .ignore_unknown_fields = true,
     }) catch |err| {
         if (err == error.OutOfMemory) {
@@ -314,35 +225,6 @@ pub fn parsePayload(comptime Payload: type, allocator: std.mem.Allocator, messag
 }
 
 //
-// What the main thread does about an Response a handler returned: sends `.now` at once, queues `.task`, and for `.later` sends nothing
-// now, which only a handler that took a reply may do: for any other, `.later` would leave the message with no response, so it is the
-// error MessageNotAnswered.
-//
-fn responseResult(comptime AnswerType: type, allocator: std.mem.Allocator, answer: AnswerType, took_reply: bool) !MessageResult {
-    switch (answer) {
-        .now => |value| {
-            if (AnswerType.ziggy_response_of == void) {
-                return .none;
-            }
-            return .{
-                .response = try json.stringify(allocator, value),
-            };
-        },
-        .task => |task| {
-            return .{
-                .task = task,
-            };
-        },
-        .later => {
-            if (!took_reply) {
-                return error.MessageNotAnswered;
-            }
-            return .later;
-        },
-    }
-}
-
-//
 // The text of the error response for data that did not parse into Payload: InvalidMessageData, then, for a struct, the first field
 // that is missing or does not fit, and otherwise the error the parse ended with.
 //
@@ -353,7 +235,7 @@ fn describeInvalidData(comptime Payload: type, allocator: std.mem.Allocator, dat
         }
         inline for (@typeInfo(Payload).@"struct".fields) |field| {
             if (data.object.get(field.name)) |value| {
-                _ = std.json.parseFromValueLeaky(field.type, allocator, value, .{
+                const parsed = std.json.parseFromValue(field.type, allocator, value, .{
                     .ignore_unknown_fields = true,
                 }) catch |field_error| {
                     if (field_error == error.OutOfMemory) {
@@ -361,6 +243,7 @@ fn describeInvalidData(comptime Payload: type, allocator: std.mem.Allocator, dat
                     }
                     return try std.fmt.allocPrint(allocator, "InvalidMessageData: the field \"{s}\" does not fit ({s})", .{ field.name, @errorName(field_error) });
                 };
+                parsed.deinit();
             }
             else if (field.defaultValue() == null and @typeInfo(field.type) != .optional) {
                 return try std.fmt.allocPrint(allocator, "InvalidMessageData: the field \"{s}\" is missing", .{field.name});

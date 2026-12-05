@@ -28,7 +28,7 @@ pub fn getConfig(
 ) !json.Raw {
     const file_path = try pathFor(config_file_path);
     const value = try config_state.config.readValue(arena, io, .{ .path = file_path, .key_path = path });
-    return .{ .text = try json.stringify(arena, value orelse absentValue()) };
+    return .{ .text = try std.json.Stringify.valueAlloc(arena, value orelse absentValue(), .{ .emit_null_optional_fields = false }) };
 }
 
 //

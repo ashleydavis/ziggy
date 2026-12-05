@@ -275,27 +275,25 @@ pub fn exportApi(comptime app: core.RegisteredApp) void {
         // one window, and when the process could not start.
         //
         fn startInstance(arguments_ptr: [*]const [*:0]const u8, argument_count: usize, process_id: *i64) callconv(.c) bool {
-            var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-            defer arena_state.deinit();
-            const arena = arena_state.allocator();
-            // The single threaded Io has no allocator of its own, and spawn builds the arguments and the environment block with
-            // it, so it gets the arena's.
+            // The single threaded Io has no allocator of its own, and spawn builds the arguments and the environment block with it.
             var threaded: std.Io.Threaded = .init_single_threaded;
-            threaded.allocator = arena;
+            threaded.allocator = std.heap.page_allocator;
             defer threaded.deinit();
             const io = threaded.io();
-            const executable = std.process.executablePathAlloc(io, arena) catch |err| {
+            const executable = std.process.executablePathAlloc(io, std.heap.page_allocator) catch |err| {
                 std.debug.print("ziggy_start_instance failed: {s}\n", .{@errorName(err)});
                 return false;
             };
-            const arguments = arena.alloc([]const u8, argument_count) catch |err| {
+            defer std.heap.page_allocator.free(executable);
+            const arguments = std.heap.page_allocator.alloc([]const u8, argument_count) catch |err| {
                 std.debug.print("ziggy_start_instance failed: {s}\n", .{@errorName(err)});
                 return false;
             };
+            defer std.heap.page_allocator.free(arguments);
             for (arguments, 0..) |*argument, index| {
                 argument.* = std.mem.span(arguments_ptr[index]);
             }
-            const id = new_instance.start_program(io, arena, executable, arguments) catch |err| {
+            const id = new_instance.start_program(io, std.heap.page_allocator, executable, arguments) catch |err| {
                 std.debug.print("ziggy_start_instance failed: {s}\n", .{@errorName(err)});
                 return false;
             };
@@ -307,11 +305,8 @@ pub fn exportApi(comptime app: core.RegisteredApp) void {
         // ziggy_window_opened: records this process as a window of the app, under the windows directory of the data directory.
         //
         fn windowOpened(data_dir_ptr: [*]const u8, data_dir_len: usize) callconv(.c) bool {
-            var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-            defer arena_state.deinit();
-            const arena = arena_state.allocator();
             var threaded: std.Io.Threaded = .init_single_threaded;
-            threaded.allocator = arena;
+            threaded.allocator = std.heap.page_allocator;
             defer threaded.deinit();
             app_windows.window_opened(threaded.io(), data_dir_ptr[0..data_dir_len]) catch |err| {
                 std.debug.print("ziggy_window_opened failed: {s}\n", .{@errorName(err)});
@@ -324,11 +319,8 @@ pub fn exportApi(comptime app: core.RegisteredApp) void {
         // ziggy_window_closed: removes this process's record as a window of the app.
         //
         fn windowClosed(data_dir_ptr: [*]const u8, data_dir_len: usize) callconv(.c) bool {
-            var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-            defer arena_state.deinit();
-            const arena = arena_state.allocator();
             var threaded: std.Io.Threaded = .init_single_threaded;
-            threaded.allocator = arena;
+            threaded.allocator = std.heap.page_allocator;
             defer threaded.deinit();
             app_windows.window_closed(threaded.io(), data_dir_ptr[0..data_dir_len]) catch |err| {
                 std.debug.print("ziggy_window_closed failed: {s}\n", .{@errorName(err)});
@@ -341,13 +333,10 @@ pub fn exportApi(comptime app: core.RegisteredApp) void {
         // ziggy_end_other_windows: sends SIGTERM to every other window of the app, which each handles as its own quit.
         //
         fn endOtherWindows(data_dir_ptr: [*]const u8, data_dir_len: usize) callconv(.c) bool {
-            var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
-            defer arena_state.deinit();
-            const arena = arena_state.allocator();
             var threaded: std.Io.Threaded = .init_single_threaded;
-            threaded.allocator = arena;
+            threaded.allocator = std.heap.page_allocator;
             defer threaded.deinit();
-            _ = app_windows.end_other_windows(threaded.io(), arena, data_dir_ptr[0..data_dir_len]) catch |err| {
+            _ = app_windows.end_other_windows(threaded.io(), std.heap.page_allocator, data_dir_ptr[0..data_dir_len]) catch |err| {
                 std.debug.print("ziggy_end_other_windows failed: {s}\n", .{@errorName(err)});
                 return false;
             };

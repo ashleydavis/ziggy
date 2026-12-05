@@ -15,17 +15,17 @@ const logging = ziggy.log;
 //
 // Returns the task's data as its result, after sending the event {"type":"note"}.
 //
-fn echoTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !std.json.Value {
+fn echoTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = context;
     try services.sendEvent(io, allocator, .{ .type = "note" });
-    return payload;
+    return try std.json.Stringify.valueAlloc(allocator, payload, .{ .emit_null_optional_fields = false });
 }
 
 //
 // Waits, looking for a cancel every millisecond, until its task is cancelled.
 //
-fn waitForCancelTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn waitForCancelTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = context;
     _ = payload;
@@ -38,32 +38,36 @@ fn waitForCancelTask(services: TaskServices, timers: Timers, io: std.Io, allocat
 //
 // Queues waitForCancelTask as a child and waits for it, and then fails as cancelled when it has been.
 //
-fn parentOfWaiterTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) ![]const u8 {
+fn parentOfWaiterTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     _ = payload;
     const child = try services.queueChild(io, allocator, timers, "wait-for-cancel", .{}, null);
     const completion = try services.awaitTask(io, allocator, timers, child);
+    defer if (completion.result_json) |text| allocator.free(text);
+    defer if (completion.error_message) |text| allocator.free(text);
     try services.checkCancelled(io, allocator);
-    return @tagName(completion.status);
+    return try std.json.Stringify.valueAlloc(allocator, @tagName(completion.status), .{ .emit_null_optional_fields = false });
 }
 
 //
 // Queues echoTask as a child, waits for it and returns its result.
 //
-fn parentOfEchoTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !ziggy.json.Raw {
+fn parentOfEchoTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     _ = payload;
     const child = try services.queueChild(io, allocator, timers, "echo", .{ .from = "child" }, null);
     const completion = try services.awaitTask(io, allocator, timers, child);
-    return .{
+    defer if (completion.result_json) |text| allocator.free(text);
+    defer if (completion.error_message) |text| allocator.free(text);
+    return try std.json.Stringify.valueAlloc(allocator, ziggy.json.Raw{
         .text = completion.result_json.?,
-    };
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
 // Writes a line to its worker's log and one to its worker's console, which reach the main thread's output.
 //
-fn logTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn logTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = io;
     _ = allocator;
@@ -71,24 +75,26 @@ fn logTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.me
     _ = payload;
     services.log.info("logged on a worker");
     logging.console.@"error"("written to a worker's console");
+    return null;
 }
 
 //
 // Logs an error with its cause on its worker's log.
 //
-fn logExceptionTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn logExceptionTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = io;
     _ = allocator;
     _ = context;
     _ = payload;
     services.log.exception("failed on a worker", error.Boom);
+    return null;
 }
 
 //
 // Logs a verbose line and the output of a tool on its worker's log.
 //
-fn logDetailTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !void {
+fn logDetailTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     _ = io;
     _ = allocator;
@@ -99,28 +105,33 @@ fn logDetailTask(services: TaskServices, timers: Timers, io: std.Io, allocator: 
         .stdout = "tool output on a worker",
         .stderr = null,
     });
+    return null;
 }
 
 //
 // Reads the operating system's version through the native app.
 //
-fn osVersionTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !ziggy.json.Raw {
+fn osVersionTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     _ = payload;
-    return .{
-        .text = try services.osVersion(io, allocator, timers),
-    };
+    const version = try services.osVersion(io, allocator, timers);
+    defer allocator.free(version);
+    return try std.json.Stringify.valueAlloc(allocator, ziggy.json.Raw{
+        .text = version,
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
 // Shows a file dialog through the native app.
 //
-fn pickTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) !ziggy.json.Raw {
+fn pickTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
     _ = context;
     _ = payload;
-    return .{
-        .text = try services.pickPaths(io, allocator, timers, .open_files, null, null),
-    };
+    const picked = try services.pickPaths(io, allocator, timers, .open_files, null, null);
+    defer allocator.free(picked);
+    return try std.json.Stringify.valueAlloc(allocator, ziggy.json.Raw{
+        .text = picked,
+    }, .{ .emit_null_optional_fields = false });
 }
 
 //
@@ -128,15 +139,15 @@ fn pickTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.m
 // milliseconds its data gives.
 //
 const tasks = [_]ziggy.task_runner.TaskHandlerEntry{
-    .{ .name = "echo", .handler = ziggy.task_runner.wrapTask("echo", echoTask) },
-    .{ .name = "wait-for-cancel", .handler = ziggy.task_runner.wrapTask("wait-for-cancel", waitForCancelTask) },
-    .{ .name = "parent-of-waiter", .handler = ziggy.task_runner.wrapTask("parent-of-waiter", parentOfWaiterTask) },
-    .{ .name = "parent-of-echo", .handler = ziggy.task_runner.wrapTask("parent-of-echo", parentOfEchoTask) },
-    .{ .name = "log", .handler = ziggy.task_runner.wrapTask("log", logTask) },
-    .{ .name = "log-exception", .handler = ziggy.task_runner.wrapTask("log-exception", logExceptionTask) },
-    .{ .name = "log-detail", .handler = ziggy.task_runner.wrapTask("log-detail", logDetailTask) },
-    .{ .name = "os-version", .handler = ziggy.task_runner.wrapTask("os-version", osVersionTask) },
-    .{ .name = "pick", .handler = ziggy.task_runner.wrapTask("pick", pickTask) },
+    .{ .name = "echo", .handler = echoTask },
+    .{ .name = "wait-for-cancel", .handler = waitForCancelTask },
+    .{ .name = "parent-of-waiter", .handler = parentOfWaiterTask },
+    .{ .name = "parent-of-echo", .handler = parentOfEchoTask },
+    .{ .name = "log", .handler = logTask },
+    .{ .name = "log-exception", .handler = logExceptionTask },
+    .{ .name = "log-detail", .handler = logDetailTask },
+    .{ .name = "os-version", .handler = osVersionTask },
+    .{ .name = "pick", .handler = pickTask },
 } ++ test_tasks.task_handlers;
 
 //
@@ -232,18 +243,19 @@ const Fixture = struct {
     //
     // Responds to a native app request as a native app would: the operating system's version, or "[]" for a dialog.
     //
-    fn respondNative(user_data: ?*anyopaque, io: std.Io, allocator: std.mem.Allocator, worker: *ziggy.worker.Worker, request_json: []const u8) void {
+    fn respondNative(user_data: ?*anyopaque, io: std.Io, _: std.mem.Allocator, worker: *ziggy.worker.Worker, request_json: []const u8) void {
         const self: *Fixture = @ptrCast(@alignCast(user_data.?));
         self.record(request_json);
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const request = ziggy.worker_messages.decode(ziggy.worker_messages.INativeAppRequestMessage, arena_state.allocator(), request_json) catch @panic("bad request");
+        var request_parsed = ziggy.worker_messages.decode(ziggy.worker_messages.INativeAppRequestMessage, std.testing.allocator, request_json) catch @panic("bad request");
+        defer request_parsed.deinit();
+        const request = request_parsed.value;
         const result = if (std.mem.eql(u8, request.function, "os-version")) "\"Test OS 2\"" else "[]";
-        const response = ziggy.json.stringify(arena_state.allocator(), .{
+        const response = ziggy.json.stringify(std.testing.allocator, .{
             .type = "native-app-response",
             .requestId = request.requestId,
             .result = result,
         }) catch @panic("out of memory");
+        defer std.testing.allocator.free(response);
         worker.postMessage(io, response) catch @panic("out of memory");
     }
 
@@ -758,9 +770,7 @@ const LastErrorLog = struct {
 
 test "writeTaggedLine gives a log the line with its source in front, and an exception as one error line with its cause" {
     var last_error: LastErrorLog = .{};
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    ziggy.worker_pool.writeTaggedLine(arena_state.allocator(), last_error.ilog(), "Worker 4", .{
+    ziggy.worker_pool.writeTaggedLine(std.testing.allocator, last_error.ilog(), "Worker 4", .{
         .level = .exception,
         .message = "failed",
         .error_text = "Error: Boom",
@@ -985,7 +995,7 @@ const LineOrigins = struct {
     //
     // The handler's write: keeps the worker's number and the task's id.
     //
-    fn write(user_data: ?*anyopaque, worker_id: u32, task_id: ?[]const u8, message_json: []const u8) void {
+    fn write(user_data: ?*anyopaque, _: std.mem.Allocator, worker_id: u32, task_id: ?[]const u8, message_json: []const u8) void {
         _ = message_json;
         const self: *LineOrigins = @ptrCast(@alignCast(user_data.?));
         self.count += 1;
@@ -1037,9 +1047,7 @@ test "a log handler receives the worker id and the task id of the running task, 
 //
 test "stopWorkers cancels the running task and returns once every worker thread has ended" {
     const console_log = logging.mute_log.MuteLog.init();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const allocator = arena_state.allocator();
+    const allocator = std.testing.allocator;
     var timer_list = TimerList.init();
     var queue = MessageQueue.init();
     defer queue.deinit();
@@ -1055,12 +1063,14 @@ test "stopWorkers cancels the running task and returns once every worker thread 
     try pool.addTask(std.testing.io, allocator, console_log, "w1", "wait-for-cancel", "held", "null", .background, null);
     while (pool.pending_tasks.items.len > 0) {
         const message = queue.take(std.testing.io, allocator, .none).?;
+        defer allocator.free(message.text);
         try std.testing.expect(pool.receive(std.testing.io, allocator, timer_list.interface(), console_log, message));
     }
-    pool.stopWorkers(std.testing.io);
+    pool.stopWorkers(std.testing.io, allocator);
     try std.testing.expectEqual(@as(usize, 0), pool.workers.items.len);
     var cancelled_end_seen = false;
     while (queue.tryTake(std.testing.io, allocator)) |message| {
+        defer allocator.free(message.text);
         if (std.mem.indexOf(u8, message.text, "\"type\":\"task-completed\"") != null and std.mem.indexOf(u8, message.text, "\"Cancelled\"") != null) {
             cancelled_end_seen = true;
         }

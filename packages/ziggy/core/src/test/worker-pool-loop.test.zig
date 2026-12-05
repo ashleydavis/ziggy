@@ -16,22 +16,24 @@ const WorkerPool = ziggy.worker_pool.WorkerPool;
 const Timers = ziggy.timers.Timers;
 const TimerList = ziggy.timers.TimerList;
 
-fn echoHandler(allocator: std.mem.Allocator, io: std.Io, timers: ziggy.timers.Timers, log: logging.ILog, data: std.json.Value, context: types.ITaskContext) anyerror!std.json.Value {
+fn echoHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
     var event: std.json.ObjectMap = .empty;
+    defer event.deinit(allocator);
     try event.put(allocator, "type", .{ .string = "registered-hello" });
-    context.sendEvent(io, allocator, log, .{ .object = event });
+    try services.sendEvent(io, allocator, std.json.Value{ .object = event });
     var outputs: std.json.ObjectMap = .empty;
-    try outputs.put(allocator, "taskId", .{ .string = context.taskId });
+    defer outputs.deinit(allocator);
+    try outputs.put(allocator, "taskId", .{ .string = context.task_id });
     try outputs.put(allocator, "echo", data);
-    return .{ .object = outputs };
+    return try std.json.Stringify.valueAlloc(allocator, std.json.Value{ .object = outputs }, .{ .emit_null_optional_fields = false });
 }
 
-fn waitForCancelHandler(allocator: std.mem.Allocator, io: std.Io, timers: ziggy.timers.Timers, log: logging.ILog, data: std.json.Value, context: types.ITaskContext) anyerror!std.json.Value {
-    _ = log;
+fn waitForCancelHandler(services: ziggy.task_runner.TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8 {
     _ = timers;
+    _ = context;
     _ = data;
-    while (!context.isCancelled(io, allocator)) {
+    while (!services.isCancelled(io, allocator)) {
         try io.sleep(.fromMilliseconds(1), .awake);
     }
     return error.Cancelled;
@@ -125,8 +127,8 @@ const Recorder = struct {
 // sleeps for the milliseconds its data gives.
 //
 const queue_tasks = [_]ziggy.task_runner.TaskHandlerEntry{
-    .{ .name = "registered-echo", .handler = ziggy.task_runner.fromQueueHandler(echoHandler) },
-    .{ .name = "registered-wait", .handler = ziggy.task_runner.fromQueueHandler(waitForCancelHandler) },
+    .{ .name = "registered-echo", .handler = echoHandler },
+    .{ .name = "registered-wait", .handler = waitForCancelHandler },
 } ++ test_tasks.task_handlers;
 
 //

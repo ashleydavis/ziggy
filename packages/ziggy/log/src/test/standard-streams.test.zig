@@ -147,10 +147,10 @@ test "a slow reader of an asynchronous pipe gets every byte written to it" {
     const flushResult = fileWriter.interface.flush();
     windows.CloseHandle(writeEnd.handle);
     reader.join();
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const reported = replies.take(io, arena_state.allocator(), .none).?;
-    const report = try std.json.parseFromSliceLeaky(PipeReaderReport, arena_state.allocator(), reported.text, .{});
+    const reported = replies.take(io, std.testing.allocator, .none).?;
+    var report_parsed = try std.json.parseFromSlice(PipeReaderReport, std.testing.allocator, reported.text, .{});
+    defer report_parsed.deinit();
+    const report = report_parsed.value;
     const result: IPipeReaderResult = .{
         .byteCount = report.byteCount,
         .readError = if (report.readError) |number| @errorFromInt(number) else null,

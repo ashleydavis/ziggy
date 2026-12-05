@@ -46,7 +46,7 @@ The fields of `ziggy.core.App`:
 | `backgrounds` | No | The window's background colours for each theme, a `ziggy.theme.Backgrounds`. The default is white in the light theme and black in the dark one. See [Theme](theme.md). |
 | `ui_files` | Yes | The files of the app's built frontend, `&ui.files` from the `ui-files` module the build makes. |
 | `ui_query` | No | A function that gives the query the native app adds to the frontend's address, so the frontend's first render already holds what the backend tells it at start-up. |
-| `on_task_end`, `on_task_event` | No | Functions told of every task that ends and every event a task sends. |
+| `on_task_end`, `on_task_event` | No | Functions told of every task that ends and every event a task sends. The task's data they are given is freed when they return, so an app that keeps any of it copies it into an allocator of its own. |
 | `on_log` | No | A function called with every line the main thread's log writes, `fn (line: ziggy.log.ILogLine) void`. It takes no standard arguments: a log function is given none. |
 | `on_create` | No | A function called once when the backend is created, before any message or task reaches the app, so the app can make what its handlers and tasks need. See [When the backend is created](#when-the-backend-is-created). |
 | `on_destroy` | No | A function called twice when the backend is destroyed, so the app can stop its own threads and then free its own resources. See [When the backend is destroyed](#when-the-backend-is-destroyed). |
@@ -62,7 +62,7 @@ Every message handler, menu item function and app function above (`ui_query`, `o
 | `services` | `ziggy.core.HandlerServices` | What the handler reaches the main thread through (see below). |
 | `timers` | `ziggy.timers.Timers` | The main thread's timers: `setTimeout`, `clearTimeout`, `setInterval` and `clearInterval`, as JavaScript has them. A callback runs on the main thread. |
 | `io` | `std.Io` | The main thread's Io, for sleeping, files and sockets. |
-| `allocator` | `std.mem.Allocator` | Memory for the call. Ziggy makes no promise about when it is freed, so anything kept after the call is allocated with an allocator of the app's own. |
+| `allocator` | `std.mem.Allocator` | The handler's own allocator: what it allocates is its own to keep for as long as it needs, and it frees it when it is done with it. |
 
 A task handler takes the same, with `ziggy.task_runner.TaskServices` for its services and its worker's timers and Io, and then its context (see [Tasks](tasks.md#writing-a-handler)).
 

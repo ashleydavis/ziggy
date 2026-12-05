@@ -364,9 +364,9 @@ fn handleHubMessage(dev_host: *DevHost, io: std.Io, allocator: std.mem.Allocator
             const core = dev_host.core orelse {
                 return;
             };
-            var arena_state = std.heap.ArenaAllocator.init(allocator);
-            defer arena_state.deinit();
-            const result = std.json.parseFromSliceLeaky(PickResult, arena_state.allocator(), message.text, .{}) catch @panic("the dialog thread sent a result that is not a PickResult");
+            const result_parsed = std.json.parseFromSlice(PickResult, allocator, message.text, .{}) catch @panic("the dialog thread sent a result that is not a PickResult");
+            defer result_parsed.deinit();
+            const result = result_parsed.value;
             z.ziggy_native_result(core, result.reply, result.succeeded, result.text.ptr, result.text.len);
         },
         Hub.frontend => {
@@ -384,9 +384,9 @@ fn handleHubMessage(dev_host: *DevHost, io: std.Io, allocator: std.mem.Allocator
             page.post(io, Page.released, "") catch @panic("out of memory releasing a page");
         },
         Hub.undelivered => {
-            var arena_state = std.heap.ArenaAllocator.init(allocator);
-            defer arena_state.deinit();
-            const texts = std.json.parseFromSliceLeaky([]const []const u8, arena_state.allocator(), message.text, .{}) catch @panic("the messages a page did not write are not a JSON array of texts");
+            const texts_parsed = std.json.parseFromSlice([]const []const u8, allocator, message.text, .{}) catch @panic("the messages a page did not write are not a JSON array of texts");
+            defer texts_parsed.deinit();
+            const texts = texts_parsed.value;
             for (texts, 0..) |text, index| {
                 const copy = allocator.dupe(u8, text) catch @panic("out of memory keeping a message for the page");
                 dev_host.pending.insert(allocator, index, copy) catch @panic("out of memory keeping a message for the page");
@@ -529,12 +529,10 @@ fn takeNativeMessages(dev_host: *DevHost, io: std.Io, allocator: std.mem.Allocat
             sendToPage(dev_host, io, allocator, text);
             continue;
         }
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const call = native_message.parse(arena, text) catch {
+        const call = native_message.parse(allocator, text) catch {
             std.debug.panic("ziggy dev host: the core sent a call the dev host cannot read: {s}", .{text});
         };
+        defer native_message.freeCall(allocator, call);
         switch (call) {
             .quit => dev_host.quit_requested = true,
             .os_version => {
@@ -547,16 +545,18 @@ fn takeNativeMessages(dev_host: *DevHost, io: std.Io, allocator: std.mem.Allocat
                 z.ziggy_native_result(core, reply, true, version.ptr, version.len);
             },
             .pick_paths => |pick| {
-                const request = std.json.Stringify.valueAlloc(arena, PickRequest{
+                const request = std.json.Stringify.valueAlloc(allocator, PickRequest{
                     .reply = reply,
                     .kind = pick.kind,
                     .title = pick.title,
                     .initialName = pick.initial_name,
                 }, .{}) catch @panic("out of memory requesting a dialog");
+                defer allocator.free(request);
                 dev_host.picks.post(io, 0, request) catch @panic("out of memory requesting a dialog");
             },
             .theme => |theme_call| {
-                if (theme_notice.themeNotice(arena, theme_call.setting) catch @panic("out of memory writing the theme notice")) |line| {
+                if (theme_notice.themeNotice(allocator, theme_call.setting) catch @panic("out of memory writing the theme notice")) |line| {
+                    defer allocator.free(line);
                     std.debug.print("{s}\n", .{line});
                 }
             },
@@ -584,12 +584,13 @@ fn showDialogs(picks: *MessageQueue, hub: *MessageQueue) void {
         if (message.from == 1) {
             return;
         }
-        var arena_state = std.heap.ArenaAllocator.init(allocator);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const request = std.json.parseFromSliceLeaky(PickRequest, arena, message.text, .{}) catch @panic("the main thread requested a dialog with a message that is not a PickRequest");
+        const request_parsed = std.json.parseFromSlice(PickRequest, allocator, message.text, .{}) catch @panic("the main thread requested a dialog with a message that is not a PickRequest");
+        defer request_parsed.deinit();
+        const request = request_parsed.value;
+        var picked_json: ?[]u8 = null;
+        defer if (picked_json) |json| allocator.free(json);
         const result: PickResult = if (pickers.kindFromInt(request.kind)) |dialog_kind| shown: {
-            const json = pickers.pick(io, arena, dialog_kind, request.title, request.initialName) catch |err| {
+            const json = pickers.pick(io, allocator, dialog_kind, request.title, request.initialName) catch |err| {
                 std.debug.print("ziggy dev host: the dialog failed: {s}\n", .{@errorName(err)});
                 break :shown .{
                     .reply = request.reply,
@@ -597,6 +598,7 @@ fn showDialogs(picks: *MessageQueue, hub: *MessageQueue) void {
                     .text = @errorName(err),
                 };
             };
+            picked_json = json;
             break :shown .{
                 .reply = request.reply,
                 .succeeded = true,
@@ -607,7 +609,8 @@ fn showDialogs(picks: *MessageQueue, hub: *MessageQueue) void {
             .succeeded = false,
             .text = "NoSuchDialogKind",
         };
-        const text = std.json.Stringify.valueAlloc(arena, result, .{}) catch @panic("out of memory sending a dialog's result");
+        const text = std.json.Stringify.valueAlloc(allocator, result, .{}) catch @panic("out of memory sending a dialog's result");
+        defer allocator.free(text);
         hub.post(io, Hub.picked, text) catch @panic("out of memory sending a dialog's result");
     }
 }

@@ -10,13 +10,13 @@ const build_options = @import("build_options");
 const types = @import("types.zig");
 const handlers = @import("handlers.zig");
 const task_runner = @import("task-runner.zig");
+const worker_lib = @import("worker.zig");
 const menu_lib = @import("menu.zig");
 const action_lib = @import("action.zig");
 const shortcuts_lib = @import("shortcuts.zig");
 const ui_files = @import("ui-files.zig");
 const services_lib = @import("services.zig");
 const timers_lib = @import("timers.zig");
-const task_queue_types = @import("task-queue.zig").types;
 const theme_lib = @import("theme.zig");
 
 const HandlerServices = services_lib.HandlerServices;
@@ -64,6 +64,9 @@ pub const RegisteredApp = struct {
     // Gives the query text the native app appends to the address of the frontend, after the question mark, so the frontend's
     // first render already holds what the app tells it at start-up. Null for an app whose frontend needs no query. See `UiQuery`.
     ui_query: ?UiQuery = null,
+    // Called on each worker's thread as that thread ends, with the worker's own allocator, so the app can free data it kept in
+    // thread-local state before the allocator reports what the thread never freed. Null for an app with none.
+    on_worker_end: ?worker_lib.OnWorkerEnd = null,
     // The window background colours for each theme, so the window matches the page before the page draws. White and black by
     // default.
     backgrounds: theme_lib.Backgrounds = .{},
@@ -188,6 +191,10 @@ const app_fields = [_]AppField{
         .required = false,
     },
     .{
+        .name = "on_worker_end",
+        .required = false,
+    },
+    .{
         .name = "actions",
         .required = false,
     },
@@ -200,14 +207,15 @@ const app_fields = [_]AppField{
 //
 // Registers an app with Ziggy's core. `definition` is a struct literal:
 //
-//   .messages         each field a message name and the handler for it (see wrapNamed in handlers.zig for the forms a handler takes)
-//   .tasks            each field a task type and its task handler (see wrapTask in task-runner.zig), or `.{ .handler = ..., .kind =
+//   .messages         each field a message name and the handler for it (see MessageEntry in handlers.zig)
+//   .tasks            each field a task type and its task handler (see TaskHandler in task-runner.zig), or `.{ .handler = ..., .kind =
 //                     .keep_alive }` for a task type the app is kept running for
 //   .menu             the desktop menu, a []const ziggy.menu.Menu (see menu.zig), checked when the app is built
 //   .actions          optional: the app's actions, a []const ziggy.action.Action (see action.zig), checked when the app is built
 //   .ui_files         the files of the app's bundled frontend
 //   .backgrounds      optional: the window background colours for each theme (see theme.Backgrounds)
-//   .on_task_end, .on_task_event, .on_log, .on_create, .on_destroy, .ui_query   optional, as RegisteredApp describes them
+//   .on_task_end, .on_task_event, .on_log, .on_create, .on_destroy, .ui_query, .on_worker_end   optional, as RegisteredApp
+//                     describes them
 //
 // Every field and every handler is checked when the app is built: a field App does not know, a missing one or a handler of the wrong
 // type fails the build with a message that names it. Ziggy's build exports the C interface and the Android entry points for the
@@ -227,7 +235,7 @@ pub fn App(comptime definition: anytype) RegisteredApp {
         }
         for (@typeInfo(Definition).@"struct".fields) |field| {
             if (!isAppField(field.name)) {
-                @compileError("ziggy.core.App: there is no field \"" ++ field.name ++ "\". The fields are messages, tasks, menu, actions, backgrounds, ui_files, on_task_end, on_task_event, on_log, on_create, on_destroy, ui_query.");
+                @compileError("ziggy.core.App: there is no field \"" ++ field.name ++ "\". The fields are messages, tasks, menu, actions, backgrounds, ui_files, on_task_end, on_task_event, on_log, on_create, on_destroy, ui_query, on_worker_end.");
             }
         }
         for (app_fields) |field| {
@@ -254,6 +262,7 @@ pub fn App(comptime definition: anytype) RegisteredApp {
         .on_create = if (@hasField(Definition, "on_create")) definition.on_create else null,
         .on_destroy = if (@hasField(Definition, "on_destroy")) definition.on_destroy else null,
         .ui_query = if (@hasField(Definition, "ui_query")) definition.ui_query else null,
+        .on_worker_end = if (@hasField(Definition, "on_worker_end")) definition.on_worker_end else null,
         .backgrounds = if (@hasField(Definition, "backgrounds")) theme_lib.Backgrounds{
             .light = definition.backgrounds.light,
             .dark = definition.backgrounds.dark,
@@ -287,8 +296,11 @@ fn messageTable(comptime messages: anytype) []const handlers.MessageEntry {
     const fields = @typeInfo(Messages).@"struct".fields;
     var entries: [fields.len]handlers.MessageEntry = undefined;
     for (fields, 0..) |field, index| {
-        entries[index] = handlers.wrapNamed("the message \"" ++ field.name ++ "\"", @field(messages, field.name));
-        entries[index].name = field.name;
+        entries[index] = .{
+            .name = field.name,
+            .handler = @field(messages, field.name),
+            .takes_reply = true,
+        };
     }
     const final_entries = entries;
     return &final_entries;
@@ -313,37 +325,20 @@ pub fn taskTable(comptime tasks: anytype) []const task_runner.TaskHandlerEntry {
 
 //
 // The entry of a task type: `task` is a task handler, or `.{ .handler = ..., .kind = ... }` for a task type of another kind than
-// normal. A task handler is Ziggy's raw TaskHandler, used as it is, a typed one (see wrapTask in task-runner.zig) or one written against the task queue package (it takes
-// an allocator, an Io, the data and an ITaskContext, and returns its outputs as a JSON value). `label` names the task type in a compile
-// error.
+// normal.
 //
 pub fn taskEntry(comptime label: []const u8, name: []const u8, comptime task: anytype) task_runner.TaskHandlerEntry {
+    _ = label;
     const Task = @TypeOf(task);
     if (@typeInfo(Task) == .@"struct" and @hasField(Task, "handler") and @hasField(Task, "kind") and @typeInfo(Task).@"struct".fields.len == 2) {
         return .{
             .name = name,
-            .handler = toTaskHandler(label, task.handler),
+            .handler = task.handler,
             .kind = task.kind,
         };
     }
     return .{
         .name = name,
-        .handler = toTaskHandler(label, task),
+        .handler = task,
     };
-}
-
-//
-// The task handler for a function of either form taskEntry takes. A function that is neither fails the build with wrapTask's message.
-//
-fn toTaskHandler(comptime label: []const u8, comptime function: anytype) task_runner.TaskHandler {
-    const Function = @TypeOf(function);
-    const QueueFunction = @typeInfo(task_queue_types.TaskHandler).pointer.child;
-    const RawFunction = @typeInfo(task_runner.TaskHandler).pointer.child;
-    if (Function == RawFunction or Function == task_runner.TaskHandler) {
-        return function;
-    }
-    if (Function == QueueFunction or Function == task_queue_types.TaskHandler) {
-        return task_runner.fromQueueHandler(function);
-    }
-    return task_runner.wrapTask(label, function);
 }

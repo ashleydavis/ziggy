@@ -19,19 +19,35 @@ const Timers = ziggy.timers.Timers;
 // writes the file once its sendMessage has returned, so the handler finishes only after the message was passed on and sendMessage
 // returned.
 //
-fn waitForReleaseHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, path: []const u8) ![]const u8 {
+fn waitForReleaseHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
     _ = timers;
-    _ = allocator;
-    var waited_ms: u32 = 0;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload([]const u8, allocator, message.data);
+    defer parsed.deinit();
+    const path = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+        var waited_ms: u32 = 0;
     while (waited_ms < 10_000) : (waited_ms += 5) {
         if (std.Io.Dir.cwd().access(io, path, .{})) |_| {
-            return "released";
+            return .{
+                .result = .{
+                    .response = try std.json.Stringify.valueAlloc(allocator, "released", .{ .emit_null_optional_fields = false }),
+                },
+            };
         }
         else |_| {}
         try io.sleep(.fromMilliseconds(5), .awake);
     }
-    return "timed out";
+    return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, "timed out", .{ .emit_null_optional_fields = false }),
+        },
+    };
 }
 
 //
@@ -46,13 +62,24 @@ fn sendThread(services: HandlerServices, io: std.Io, allocator: std.mem.Allocato
 //
 // which-thread: tells the frontend the thread it runs on and sets a timeout that tells the frontend its own thread.
 //
-fn whichThreadHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: struct {}) !void {
-    _ = payload;
+fn whichThreadHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(struct {}, allocator, message.data);
+    defer parsed.deinit();
+    _ = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     try sendThread(services, io, allocator, "handlerThread");
     _ = try timers.setTimeout(io, .{
         .context = null,
         .function = sendTimerThread,
     }, 5);
+    return .{
+        .result = .none,
+    };
 }
 
 //
@@ -67,13 +94,26 @@ fn sendTimerThread(context: ?*anyopaque, io: std.Io, allocator: std.mem.Allocato
 //
 // set-timeout: sets a timeout that sends the frontend {"timeout":"fired"} after the milliseconds given, and returns its id.
 //
-fn setTimeoutHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, milliseconds: u64) !ziggy.core.TimerId {
+fn setTimeoutHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
-    _ = allocator;
-    return try timers.setTimeout(io, .{
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(u64, allocator, message.data);
+    defer parsed.deinit();
+    const milliseconds = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+    const id = try timers.setTimeout(io, .{
         .context = null,
         .function = timeoutFired,
     }, milliseconds);
+    return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, id, .{ .emit_null_optional_fields = false }),
+        },
+    };
 }
 
 fn timeoutFired(context: ?*anyopaque, io: std.Io, allocator: std.mem.Allocator, timers: Timers, services: ?*const anyopaque) void {
@@ -85,23 +125,47 @@ fn timeoutFired(context: ?*anyopaque, io: std.Io, allocator: std.mem.Allocator, 
 //
 // clear-timer: clears the timeout or the interval whose id it is given.
 //
-fn clearTimerHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, id: ziggy.core.TimerId) !void {
+fn clearTimerHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
     _ = io;
-    _ = allocator;
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(ziggy.core.TimerId, allocator, message.data);
+    defer parsed.deinit();
+    const id = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
     timers.clearTimeout(id);
+    return .{
+        .result = .none,
+    };
 }
 
 //
 // set-interval: sets an interval that sends the frontend {"interval":"ran"} every time it runs, and returns its id.
 //
-fn setIntervalHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, milliseconds: u64) !ziggy.core.TimerId {
+fn setIntervalHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = services;
-    _ = allocator;
-    return try timers.setInterval(io, .{
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(u64, allocator, message.data);
+    defer parsed.deinit();
+    const milliseconds = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+    const id = try timers.setInterval(io, .{
         .context = null,
         .function = intervalRan,
     }, milliseconds);
+    return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, id, .{ .emit_null_optional_fields = false }),
+        },
+    };
 }
 
 fn intervalRan(context: ?*anyopaque, io: std.Io, allocator: std.mem.Allocator, timers: Timers, services: ?*const anyopaque) void {
@@ -236,7 +300,7 @@ test "a drop reaches the main thread before a message the frontend sends after i
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     try test_app.createCore(&native_app, 1, 1);
     defer native_app.stop(std.testing.io, std.testing.allocator);
-    const paths_json = try ziggy.json.stringify(std.testing.allocator, &[_][]const u8{path});
+    const paths_json = try std.json.Stringify.valueAlloc(std.testing.allocator, &[_][]const u8{path}, .{ .emit_null_optional_fields = false });
     defer std.testing.allocator.free(paths_json);
     // No wait between the two: the drop is recorded by the main thread before it reads the message that follows it.
     try native_app.filesDropped(std.testing.allocator, paths_json);
@@ -367,12 +431,26 @@ const PathsResponse = struct {
 //
 // paths: the message response is the app's config and state paths.
 //
-fn pathsHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, payload: struct {}) !PathsResponse {
+fn pathsHandler(services: HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome {
     _ = timers;
     _ = io;
-    _ = allocator;
-    _ = payload;
-    return .{ .configPath = services.configPath(), .statePath = services.statePath() };
+    _ = reply;
+    const parsed = try ziggy.core.parsePayload(struct {}, allocator, message.data);
+    defer parsed.deinit();
+    _ = switch (parsed) {
+        .parsed => |value| value.value,
+        .invalid => |text| return .{
+            .invalid_data = text,
+        },
+    };
+    return .{
+        .result = .{
+            .response = try std.json.Stringify.valueAlloc(allocator, PathsResponse{
+                .configPath = services.configPath(),
+                .statePath = services.statePath(),
+            }, .{ .emit_null_optional_fields = false }),
+        },
+    };
 }
 
 //
@@ -396,26 +474,32 @@ test "the handler services give the app's config and state paths" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
+    const allocator = std.testing.allocator;
 
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var environ_map = try std.testing.environ.createMap(std.testing.allocator);
     defer environ_map.deinit();
     const data_dir = std.mem.sliceTo(&native_app.data_dir_path, 0);
-    const config_dir = try std.fs.path.join(arena, &.{ data_dir, "config" });
-    const state_dir = try std.fs.path.join(arena, &.{ data_dir, "state" });
-    try environ_map.put(try ziggy.config_state.platform.appVariableName(arena, "main-thread-paths", "_CONFIG_DIR"), config_dir);
-    try environ_map.put(try ziggy.config_state.platform.appVariableName(arena, "main-thread-paths", "_STATE_DIR"), state_dir);
+    const config_dir = try std.fs.path.join(allocator, &.{ data_dir, "config" });
+    defer allocator.free(config_dir);
+    const state_dir = try std.fs.path.join(allocator, &.{ data_dir, "state" });
+    defer allocator.free(state_dir);
+    const config_key = try ziggy.config_state.platform.appVariableName(allocator, "main-thread-paths", "_CONFIG_DIR");
+    defer allocator.free(config_key);
+    const state_key = try ziggy.config_state.platform.appVariableName(allocator, "main-thread-paths", "_STATE_DIR");
+    defer allocator.free(state_key);
+    try environ_map.put(config_key, config_dir);
+    try environ_map.put(state_key, state_dir);
     ziggy.utils.process_env.setEnvironMap(&environ_map);
 
     try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), paths_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
 
-    const config_path = try std.fs.path.join(arena, &.{ config_dir, "config.toml" });
-    const state_path = try std.fs.path.join(arena, &.{ state_dir, "state.json" });
+    const config_path = try std.fs.path.join(allocator, &.{ config_dir, "config.toml" });
+    defer allocator.free(config_path);
+    const state_path = try std.fs.path.join(allocator, &.{ state_dir, "state.json" });
+    defer allocator.free(state_path);
     native_app.sendMessage(std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"name\":\"paths\",\"data\":{}}");
     // The paths are written as JSON strings, as the message holds them. Written raw, a Windows path's backslashes did not match
     // their escaped form in the message, and the test failed in CI's unit-tests-windows.

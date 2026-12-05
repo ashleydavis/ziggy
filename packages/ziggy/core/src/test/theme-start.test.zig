@@ -26,20 +26,33 @@ const FileDirectories = struct {
 //
 fn setUpFileDirectories(
     tmp: *std.testing.TmpDir,
-    arena_state: *std.heap.ArenaAllocator,
     map: *std.process.Environ.Map,
 ) !FileDirectories {
-    const arena = arena_state.allocator();
-    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", arena);
-    const config_dir = try std.fs.path.join(arena, &.{ root, "config" });
-    const state_dir = try std.fs.path.join(arena, &.{ root, "state" });
+    const allocator = std.testing.allocator;
+    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", allocator);
+    defer allocator.free(root);
+    const config_dir = try std.fs.path.join(allocator, &.{ root, "config" });
+    const state_dir = try std.fs.path.join(allocator, &.{ root, "state" });
     map.* = try std.testing.environ.createMap(std.testing.allocator);
     // A theme in the environment the tests run in would set every test's setting, so a test sets its own or none.
     _ = map.swapRemove(ziggy.theme.environment_variable);
-    try map.put(try ziggy.config_state.platform.appVariableName(arena, "core-test", "_CONFIG_DIR"), config_dir);
-    try map.put(try ziggy.config_state.platform.appVariableName(arena, "core-test", "_STATE_DIR"), state_dir);
+    const config_key = try ziggy.config_state.platform.appVariableName(allocator, "core-test", "_CONFIG_DIR");
+    defer allocator.free(config_key);
+    const state_key = try ziggy.config_state.platform.appVariableName(allocator, "core-test", "_STATE_DIR");
+    defer allocator.free(state_key);
+    try map.put(config_key, config_dir);
+    try map.put(state_key, state_dir);
     ziggy.utils.process_env.setEnvironMap(map);
     return .{ .config_dir = config_dir, .state_dir = state_dir };
+}
+
+//
+// Frees the paths setUpFileDirectories returns.
+//
+fn freeFileDirectories(directories: FileDirectories) void {
+    const allocator = std.testing.allocator;
+    allocator.free(directories.config_dir);
+    allocator.free(directories.state_dir);
 }
 
 //
@@ -47,7 +60,9 @@ fn setUpFileDirectories(
 //
 fn recordArguments(services: core.HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, arguments: []const []const u8) anyerror!void {
     _ = timers;
-    try services.sendEvent(io, allocator, try ziggy.json.stringify(allocator, arguments));
+    const text = try std.json.Stringify.valueAlloc(allocator, arguments, .{ .emit_null_optional_fields = false });
+    defer allocator.free(text);
+    try services.sendEvent(io, allocator, text);
 }
 
 //
@@ -71,8 +86,9 @@ fn themeText(native_app: *FakeNativeApp) ![:0]u8 {
 //
 // Writes the config file's text in the test's config directory, making the directory first.
 //
-fn writeConfig(arena: std.mem.Allocator, directories: FileDirectories, text: []const u8) !void {
-    const config_path = try std.fs.path.join(arena, &.{ directories.config_dir, "config.toml" });
+fn writeConfig(allocator: std.mem.Allocator, directories: FileDirectories, text: []const u8) !void {
+    const config_path = try std.fs.path.join(allocator, &.{ directories.config_dir, "config.toml" });
+    defer allocator.free(config_path);
     try std.Io.Dir.cwd().createDirPath(std.testing.io, directories.config_dir);
     try std.Io.Dir.cwd().writeFile(std.testing.io, .{ .sub_path = config_path, .data = text });
 }
@@ -80,8 +96,9 @@ fn writeConfig(arena: std.mem.Allocator, directories: FileDirectories, text: []c
 //
 // Whether any line of the app's file log contains the text.
 //
-fn logContains(arena: std.mem.Allocator, native_app: *FakeNativeApp, text: []const u8) !bool {
-    const logs_dir = try std.fs.path.join(arena, &.{ std.mem.sliceTo(&native_app.data_dir_path, 0), "logs" });
+fn logContains(allocator: std.mem.Allocator, native_app: *FakeNativeApp, text: []const u8) !bool {
+    const logs_dir = try std.fs.path.join(allocator, &.{ std.mem.sliceTo(&native_app.data_dir_path, 0), "logs" });
+    defer allocator.free(logs_dir);
     var directory = std.Io.Dir.cwd().openDir(std.testing.io, logs_dir, .{ .iterate = true }) catch |err| switch (err) {
         error.FileNotFound => return false,
         else => return err,
@@ -89,7 +106,8 @@ fn logContains(arena: std.mem.Allocator, native_app: *FakeNativeApp, text: []con
     defer directory.close(std.testing.io);
     var iterator = directory.iterate();
     while (try iterator.next(std.testing.io)) |entry| {
-        const log_text = try directory.readFileAlloc(std.testing.io, entry.name, arena, .limited(1024 * 1024));
+        const log_text = try directory.readFileAlloc(std.testing.io, entry.name, allocator, .limited(1024 * 1024));
+        defer allocator.free(log_text);
         if (std.mem.indexOf(u8, log_text, text) != null) {
             return true;
         }
@@ -103,12 +121,11 @@ test "no --theme and no config gives the system setting and the system's light t
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    _ = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
 
     try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
@@ -124,12 +141,11 @@ test "the system's dark theme is the theme for the system setting" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    _ = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
 
     var config = native_app.config(1, 1);
@@ -147,12 +163,11 @@ test "--theme sets the theme for the run and is taken out of the arguments on_cr
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    _ = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
 
     const arguments = [_][:0]const u8{ "--open", "a.txt", "--theme", "dark" };
@@ -177,12 +192,11 @@ test "a bad --theme fails the start" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    _ = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
 
     const arguments = [_][:0]const u8{ "--theme", "night" };
@@ -202,14 +216,13 @@ test "--light sets the theme for the run like --theme light, over the config fil
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    const directories = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
-    try writeConfig(arena_state.allocator(), directories, "theme = \"dark\"\n");
+    try writeConfig(std.testing.allocator, directories, "theme = \"dark\"\n");
 
     const arguments = [_][:0]const u8{ "--open", "--light", "a.txt" };
     var pointers: [arguments.len][*:0]const u8 = undefined;
@@ -234,14 +247,13 @@ test "--system sets the setting system over the config file" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    const directories = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
-    try writeConfig(arena_state.allocator(), directories, "theme = \"light\"\n");
+    try writeConfig(std.testing.allocator, directories, "theme = \"light\"\n");
 
     const arguments = [_][:0]const u8{"--system"};
     var pointers: [arguments.len][*:0]const u8 = undefined;
@@ -265,15 +277,14 @@ test "ZIGGY_THEME sets the theme for the run over the config file" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    const directories = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
     try map.put(ziggy.theme.environment_variable, "dark");
-    try writeConfig(arena_state.allocator(), directories, "theme = \"light\"\n");
+    try writeConfig(std.testing.allocator, directories, "theme = \"light\"\n");
 
     try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -288,12 +299,11 @@ test "a theme option on the command line wins over ZIGGY_THEME" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    _ = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
     try map.put(ziggy.theme.environment_variable, "dark");
 
@@ -318,12 +328,11 @@ test "a bad ZIGGY_THEME fails the start" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    _ = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
     try map.put(ziggy.theme.environment_variable, "night");
 
@@ -336,14 +345,13 @@ test "the config file's theme sets the setting" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    const directories = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
-    try writeConfig(arena_state.allocator(), directories, "theme = \"light\"\n");
+    try writeConfig(std.testing.allocator, directories, "theme = \"light\"\n");
 
     try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -358,21 +366,20 @@ test "an unknown config value leaves the setting system and logs the value" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    const directories = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
-    try writeConfig(arena_state.allocator(), directories, "theme = \"night\"\n");
+    try writeConfig(std.testing.allocator, directories, "theme = \"night\"\n");
 
     try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const text = try themeText(&native_app);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("{\"type\":\"theme\",\"setting\":\"system\",\"theme\":\"light\",\"background\":\"#ffffff\"}", text);
-    try std.testing.expect(try logContains(arena_state.allocator(), &native_app, "The config file's theme \"night\" is not light, dark or system, so the theme setting is system."));
+    try std.testing.expect(try logContains(std.testing.allocator, &native_app, "The config file's theme \"night\" is not light, dark or system, so the theme setting is system."));
 }
 
 test "a config theme that is not a string leaves the setting system and logs that it could not be read" {
@@ -381,21 +388,20 @@ test "a config theme that is not a string leaves the setting system and logs tha
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    const directories = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
-    try writeConfig(arena_state.allocator(), directories, "theme = 1\n");
+    try writeConfig(std.testing.allocator, directories, "theme = 1\n");
 
     try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const text = try themeText(&native_app);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("{\"type\":\"theme\",\"setting\":\"system\",\"theme\":\"light\",\"background\":\"#ffffff\"}", text);
-    try std.testing.expect(try logContains(arena_state.allocator(), &native_app, "The config file's theme could not be read ("));
+    try std.testing.expect(try logContains(std.testing.allocator, &native_app, "The config file's theme could not be read ("));
 }
 
 test "an unknown system theme fails the start" {
@@ -404,12 +410,11 @@ test "an unknown system theme fails the start" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    _ = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
 
     var config = native_app.config(1, 1);
@@ -423,12 +428,11 @@ test ".backgrounds reaches the theme JSON" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena_state.deinit();
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     var map: std.process.Environ.Map = undefined;
-    _ = try setUpFileDirectories(&tmp, &arena_state, &map);
+    const directories = try setUpFileDirectories(&tmp, &map);
+    defer freeFileDirectories(directories);
     defer map.deinit();
 
     var app = app_with_arguments;
