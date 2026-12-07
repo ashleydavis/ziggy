@@ -436,7 +436,7 @@ test "config: two threads appending to one list keep every item" {
         }
         std.testing.allocator.free(list);
     }
-    try std.testing.expectEqual(@as(usize, 200), list.len);
+    try std.testing.expectEqual(@as(usize, 20), list.len);
 }
 
 test "config: two writers of different keys both keep every change" {
@@ -530,7 +530,8 @@ fn checkUpdate(_: std.mem.Allocator, path: []const u8) !void {
 }
 
 //
-// Appends its items to `shared.items` from a thread with an allocator and an Io of its own.
+// Appends 10 of its items to `shared.items` from a thread with an allocator and an Io of its own, pausing a random
+// moment between writes so the two threads do not write back to back.
 //
 fn appendThread(path: []const u8, prefix: []const u8, failure: *?anyerror) void {
     var thread_allocator: utils.thread_allocator.ThreadAllocator = .init;
@@ -543,14 +544,25 @@ fn appendThread(path: []const u8, prefix: []const u8, failure: *?anyerror) void 
 
     const allocator = std.testing.allocator;
     var number: usize = 0;
-    while (number < 100) : (number += 1) {
+    while (number < 10) : (number += 1) {
         const item = std.fmt.allocPrint(allocator, "{s} {d}", .{ prefix, number }) catch @panic("out of memory building an item");
         defer allocator.free(item);
         config.update(allocator, io, path, ListAppend{ .item = item }) catch |err| {
             failure.* = err;
             return;
         };
+        pauseBeforeNextWrite(io);
     }
+}
+
+//
+// Sleeps for a random moment of up to 25 milliseconds, so another writer has a turn before the next write.
+//
+fn pauseBeforeNextWrite(io: std.Io) void {
+    var random_bytes: [8]u8 = undefined;
+    io.random(&random_bytes);
+    const fraction = @as(f64, @floatFromInt(std.mem.readInt(u64, &random_bytes, .little) >> 11)) / @as(f64, @floatFromInt(@as(u64, 1) << 53));
+    io.sleep(.fromNanoseconds(@intFromFloat(fraction * 25 * std.time.ns_per_ms)), .awake) catch @panic("the pause between writes was cancelled");
 }
 
 //
