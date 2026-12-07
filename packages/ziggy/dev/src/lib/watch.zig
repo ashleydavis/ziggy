@@ -69,7 +69,14 @@ pub fn treeSignature(io: std.Io, allocator: std.mem.Allocator, root: std.Io.Dir)
                 var hasher = std.hash.Wyhash.init(0);
                 hasher.update(entry.path);
                 hasher.update(std.mem.asBytes(&stat.size));
-                hasher.update(std.mem.asBytes(&stat.mtime.nanoseconds));
+                // The timestamp is an i96, represented by 16 bytes: 12 value bytes and 4 bytes of padding
+                // that nothing writes. Hashing its bytes directly reads the padding, which differs between
+                // two reads of the same file, so it is written into a zeroed buffer first.
+                const Timestamp = @TypeOf(stat.mtime.nanoseconds);
+                var timestamp_bytes: [@sizeOf(Timestamp)]u8 = @splat(0);
+                const value_bytes = timestamp_bytes[0..@divExact(@bitSizeOf(Timestamp), 8)];
+                std.mem.writeInt(Timestamp, value_bytes, stat.mtime.nanoseconds, .little);
+                hasher.update(&timestamp_bytes);
                 // Added, so the order the directory lists its files in does not matter.
                 sum +%= hasher.final();
             },
