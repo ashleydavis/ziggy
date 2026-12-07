@@ -148,6 +148,7 @@ test "a slow reader of an asynchronous pipe gets every byte written to it" {
     windows.CloseHandle(writeEnd.handle);
     reader.join();
     const reported = replies.take(io, std.testing.allocator, .none).?;
+    defer std.testing.allocator.free(reported.text);
     var report_parsed = try std.json.parseFromSlice(PipeReaderReport, std.testing.allocator, reported.text, .{});
     defer report_parsed.deinit();
     const report = report_parsed.value;

@@ -312,13 +312,15 @@ fn appendThread(path: []const u8, prefix: []const u8, failure: *?anyerror) void 
     const allocator = std.testing.allocator;
     var number: usize = 0;
     while (number < 10) : (number += 1) {
+        if (number > 0) {
+            pauseBeforeNextWrite(io);
+        }
         const item = std.fmt.allocPrint(allocator, "{s} {d}", .{ prefix, number }) catch @panic("out of memory building an item");
         defer allocator.free(item);
         state.update(allocator, io, path, ListAppend{ .item = item }) catch |err| {
             failure.* = err;
             return;
         };
-        pauseBeforeNextWrite(io);
     }
 }
 
@@ -328,8 +330,11 @@ fn appendThread(path: []const u8, prefix: []const u8, failure: *?anyerror) void 
 fn pauseBeforeNextWrite(io: std.Io) void {
     var random_bytes: [8]u8 = undefined;
     io.random(&random_bytes);
-    const fraction = @as(f64, @floatFromInt(std.mem.readInt(u64, &random_bytes, .little) >> 11)) / @as(f64, @floatFromInt(@as(u64, 1) << 53));
-    io.sleep(.fromNanoseconds(@intFromFloat(fraction * 25 * std.time.ns_per_ms)), .awake) catch @panic("the pause between writes was cancelled");
+
+    const pause_ms = std.mem.readInt(u64, &random_bytes, .little) % 25;
+    const pause_nanoseconds = pause_ms * std.time.ns_per_ms;
+    const pause: std.Io.Duration = .fromNanoseconds(@intCast(pause_nanoseconds));
+    io.sleep(pause, .awake) catch @panic("the pause between writes was cancelled");
 }
 
 //

@@ -135,6 +135,8 @@ fn execWindows(allocator: std.mem.Allocator, command: []const u8) !ExecResult {
         return errors.throwError("Command failed: {s}\n{s}", .{ command, @errorName(err) });
     };
     if (result.exitCode != 0) {
+        defer allocator.free(result.stdout);
+        defer allocator.free(result.stderr);
         return errors.throwError("Command failed: {s}\n{s}", .{ command, result.stderr });
     }
     return .{
@@ -454,11 +456,25 @@ const IPipeRead = struct {
 //
 fn runCmdExe(allocator: std.mem.Allocator, command: []const u8) !ICmdExeResult {
     const windows = std.os.windows;
-    const commandLine = try std.unicode.wtf8ToWtf16LeAllocZ(allocator, try std.fmt.allocPrint(allocator, "cmd.exe /d /s /c \"{s}\"", .{command}));
-    const environmentBlock: ?[*:0]const u16 = if (process_env.getEnvironMap()) |environMap|
-        (try environMap.createWindowsBlock(allocator, .{})).slice.ptr
-    else
-        null;
+    const command_text = try std.fmt.allocPrint(allocator, "cmd.exe /d /s /c \"{s}\"", .{command});
+    defer allocator.free(command_text);
+
+    const commandLine = try std.unicode.wtf8ToWtf16LeAllocZ(allocator, command_text);
+    defer allocator.free(commandLine);
+
+    var environment_block: ?std.process.Environ.WindowsBlock = null;
+    if (process_env.getEnvironMap()) |environMap| {
+        environment_block = try environMap.createWindowsBlock(allocator, .{});
+    }
+    defer {
+        if (environment_block) |block| {
+            block.deinit(allocator);
+        }
+    }
+    var environment_block_pointer: ?[*:0]const u16 = null;
+    if (environment_block) |block| {
+        environment_block_pointer = block.slice.ptr;
+    }
 
     const stdinPipe = try createInputPipe();
     const stdoutPipe = try createOutputPipe(allocator);
@@ -494,7 +510,7 @@ fn runCmdExe(allocator: std.mem.Allocator, command: []const u8) !ICmdExeResult {
             .create_unicode_environment = true,
             .create_no_window = true,
         },
-        environmentBlock,
+        environment_block_pointer,
         null,
         &startupInfo,
         &processInformation,

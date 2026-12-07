@@ -204,6 +204,11 @@ fn writeFileOfSize(allocator: std.mem.Allocator, io: std.Io, size: usize) ![]con
 fn printFileCommand(allocator: std.mem.Allocator, filePath: []const u8, toStderr: bool) ![]const u8 {
     const printer = if (builtin.os.tag == .windows) "type" else "cat";
     const nativePath = if (builtin.os.tag == .windows) try std.mem.replaceOwned(u8, allocator, filePath, "/", "\\") else filePath;
+    defer {
+        if (builtin.os.tag == .windows) {
+            allocator.free(nativePath);
+        }
+    }
     const redirect = if (toStderr) " 1>&2" else "";
     return std.fmt.allocPrint(allocator, "{s} \"{s}\"{s}", .{ printer, nativePath, redirect });
 }
