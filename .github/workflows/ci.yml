@@ -1420,4 +1420,7 @@ jobs:
       # run.sh picks the first available iPhone simulator and boots it, and installs the simulator build app-build made.
       - name: Run the smoke tests on a simulator (iOS)
         timeout-minutes: 20
+        env:
+          # The suite ends itself with a report inside the step's 20-minute cap, and the simulator's boot is inside this budget.
+          ZIGGY_SUITE_TIMEOUT: "1100"
         run: bun run test:smoke:ios

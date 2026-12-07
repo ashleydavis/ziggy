@@ -8,6 +8,11 @@
 #       Puts the built app in the run directory: from the build directory ZIGGY_SMOKE_BUILD names when it is set, or else one the
 #       platform's build script builds into the run directory. Returns non-zero when the build or the install fails.
 #
+#   ziggy_platform_warm_up <run_dir>   (optional)
+#       Runs once after the app is built and before the first scenario, outside every scenario's timeout, to do what the first
+#       scenario would otherwise pay for: the iOS simulator boots the simulator and installs the app here. A platform that needs
+#       nothing defines nothing.
+#
 #   ziggy_platform_start <test_dir> [keep-data]
 #       Starts the app for one scenario with --remote-control "$ZIGGY_REMOTE_CONTROL" (the ziggy.remoteControl extra on Android),
 #       or without it when ZIGGY_REMOTE_CONTROL is empty, and with --theme "$ZIGGY_THEME" (the ziggy.theme extra on Android) when

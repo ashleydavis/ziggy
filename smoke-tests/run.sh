@@ -87,6 +87,19 @@ if ! ziggy_platform_prepare "$RUN_DIR"; then
     echo "FAILED: could not build the test app for $PLATFORM." >&2
     exit 1
 fi
+
+# A platform may do what its first scenario would otherwise pay for before the scenarios start, outside their timeouts, such
+# as the iOS simulator's boot. A platform that needs nothing defines nothing, and this does nothing.
+if ! declare -F ziggy_platform_warm_up > /dev/null; then
+    ziggy_platform_warm_up() {
+        return 0
+    }
+fi
+
+if ! ziggy_platform_warm_up "$RUN_DIR"; then
+    echo "FAILED: could not prepare $PLATFORM for the scenarios." >&2
+    exit 1
+fi
 #
 # Prints the scenario directories this platform runs, one per line, in numeric order: the ones every platform runs, in
 # a native app the ones about what only a native app has (such as the address it serves the frontend from), on a desktop

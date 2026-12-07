@@ -63,6 +63,17 @@ ziggy_platform_start() {
     echo "$pid" > "$test_dir/$IOS_PID_FILE_NAME"
 }
 
+#
+# Boots the simulator and installs the app once before the scenarios start, so the first scenario's timeout does not include
+# the simulator's boot and the first install. Each scenario still installs the app for its own data.
+#
+ziggy_platform_warm_up() {
+    local app="$ZIGGY_SMOKE_RUN_DIR/app/ZiggyTestApp.app"
+    local udid
+    udid="$(apple_pick_simulator)" || return 1
+    xcrun simctl install "$udid" "$app" || return 1
+}
+
 # The simulator can change the system's appearance.
 ziggy_platform_changes_appearance() {
     return 0
