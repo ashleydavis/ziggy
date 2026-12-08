@@ -51,10 +51,11 @@ pub const answer_timeout_ms: u64 = 30_000;
 const from_main: u32 = 0;
 
 //
-// How long the connect and the WebSocket handshake each have, in milliseconds. The server runs on the test's own machine, so it
-// answers at once unless it is gone.
+// How long the connect and the WebSocket handshake each have, in milliseconds. The server and the app share one machine, and a
+// CI runner booting an iOS simulator can be busy enough that the server's answer takes seconds. The limit rides that out; a
+// server that is gone still fails the start.
 //
-const connect_timeout_ms: u32 = 10_000;
+const connect_timeout_ms: u32 = 60_000;
 
 //
 // How long the app has to stop after the quit command before the connection thread ends the process. The MacOS native app cannot
