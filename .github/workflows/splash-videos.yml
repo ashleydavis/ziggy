@@ -1,3 +1,7 @@
+# The arm64 macOS jobs run on macos-26, the image macos-latest names (macos-26-arm64, version 20261130.0538.1, which passed),
+# so a macOS promotion in the fleet cannot change CI under unchanged code.
+# The Windows jobs run on windows-2022 rather than windows-latest: the windows-2025-vs2026 image built on 2026-12-07 carries no
+# unzip, which mise-action and the ffmpeg install unpack their downloads with, and windows-latest draws either that image or the one before it.
 name: Splash videos
 
 # Builds the Ziggy template on every platform, starts it and records the screen from before it opens until after its splash
@@ -66,7 +70,7 @@ jobs:
 
   splash-video-windows:
     timeout-minutes: 40
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -129,7 +133,7 @@ jobs:
 
   splash-video-macos:
     timeout-minutes: 40
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -181,7 +185,7 @@ jobs:
 
   splash-video-ios:
     timeout-minutes: 40
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
