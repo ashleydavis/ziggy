@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const utils = @import("utils");
 const path = utils.path;
 
@@ -334,5 +335,85 @@ test "path.resolve makes a path absolute against the current directory and drops
         const resolved_parent = try path.resolve(allocator, io, "/a/b/..");
         defer allocator.free(resolved_parent);
         try std.testing.expectEqualStrings("/a", resolved_parent);
+    }
+}
+
+//
+// A home directory with Windows separators followed by the value's path segments, the input
+// Photosphere's photo folders resolve, so that joining them has to normalize the separators. The
+// segments add up to more than the first allocation of the list posix.join builds, so that a later
+// append has to grow the list and its allocation can fail.
+//
+const AllocationFailureSegments = [_][]const u8{
+    "\\home\\someone",
+    "Bilder",
+    "Photos",
+    "Two Thousand And Twenty Four",
+    "Summer Holiday With The Family",
+    "Day At The Beach",
+    "With The Family And Friends",
+    "And More Photos Here",
+};
+
+//
+// What path.join returns for AllocationFailureSegments with the rules of the platform the program runs on.
+//
+fn allocationFailureExpected() []const u8 {
+    if (builtin.os.tag == .windows) {
+        return "\\home\\someone\\Bilder\\Photos\\Two Thousand And Twenty Four" ++
+            "\\Summer Holiday With The Family\\Day At The Beach" ++
+            "\\With The Family And Friends\\And More Photos Here";
+    }
+    return "\\home\\someone/Bilder/Photos/Two Thousand And Twenty Four" ++
+        "/Summer Holiday With The Family/Day At The Beach" ++
+        "/With The Family And Friends/And More Photos Here";
+}
+
+//
+// Joins the segments with the allocator given and checks the result, so the allocation failures
+// check calls this once per allocation that fails.
+//
+fn joinAndCheck(allocator: std.mem.Allocator) !void {
+    const joined = try path.join(allocator, &AllocationFailureSegments);
+    defer allocator.free(joined);
+    try std.testing.expectEqualStrings(allocationFailureExpected(), joined);
+}
+
+//
+// Calls path.join with the allocator failing at one allocation, and checks that the result is correct when the call succeeds and
+// that everything the failed call allocated was freed.
+//
+fn checkJoinWithFailingAllocation(failing: *std.testing.FailingAllocator) !void {
+    const allocator = failing.allocator();
+    if (path.join(allocator, &AllocationFailureSegments)) |joined| {
+        defer allocator.free(joined);
+        try std.testing.expectEqualStrings(allocationFailureExpected(), joined);
+    }
+    else |err| {
+        try std.testing.expect(err == error.OutOfMemory);
+        try std.testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
+    }
+}
+
+//
+// Checks that path.join frees its temporary list when an allocation fails: every allocation in
+// turn fails, then every resize in turn fails, and the testing allocator reports any allocation
+// that was not freed.
+//
+test "path.join frees its temporary list when an allocation fails" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, joinAndCheck, .{});
+
+    // The other way the join fails to make room: a list that grows allocates a new buffer instead
+    // of resizing the old one.
+    var counting = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    const counting_allocator = counting.allocator();
+    const counted = try path.join(counting_allocator, &AllocationFailureSegments);
+    defer counting_allocator.free(counted);
+    var resize_index: usize = 0;
+    while (resize_index < counting.resize_index) : (resize_index += 1) {
+        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{
+            .resize_fail_index = resize_index,
+        });
+        try checkJoinWithFailingAllocation(&failing);
     }
 }

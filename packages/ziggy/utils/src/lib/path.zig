@@ -34,6 +34,7 @@ fn isWindowsDeviceRoot(code: u8) bool {
 //
 fn normalizeString(allocator: std.mem.Allocator, path: []const u8, allowAboveRoot: bool, separator: u8, isSeparator: *const fn (u8) bool) ![]const u8 {
     var res: std.ArrayList(u8) = .empty;
+    errdefer res.deinit(allocator);
     var lastSegmentLength: usize = 0;
     var lastSlash: isize = -1;
     var dots: isize = 0;
@@ -143,6 +144,11 @@ pub const posix = struct {
     //
     pub fn join(allocator: std.mem.Allocator, paths: []const []const u8) ![]const u8 {
         var joined: ?std.ArrayList(u8) = null;
+        defer {
+            if (joined) |*text| {
+                text.deinit(allocator);
+            }
+        }
         for (paths) |segment| {
             if (segment.len > 0) {
                 if (joined) |*text| {
@@ -156,7 +162,6 @@ pub const posix = struct {
             }
         }
         if (joined) |*text| {
-            defer text.deinit(allocator);
             return posix.normalize(allocator, text.items);
         }
         return try allocator.dupe(u8, ".");
