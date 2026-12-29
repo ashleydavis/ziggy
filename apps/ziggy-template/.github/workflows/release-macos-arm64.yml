@@ -26,11 +26,13 @@ on:
 
   workflow_dispatch:
 
+# Every job names a fixed runner image, so an image GitHub promotes to a -latest label leaves the workflow unchanged. The Linux jobs run on
+# ubuntu-24.04, because on ubuntu-26.04 every start of a Ziggy Linux app waited 25 seconds for the desktop portal.
 jobs:
   typescript-compile:
     # Compiles the TypeScript, which is the only check of its types: the unit tests run it without checking them.
     timeout-minutes: 20
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -65,7 +67,7 @@ jobs:
   typescript-unit-tests:
     # The TypeScript unit tests (the app's frontend).
     timeout-minutes: 20
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -103,7 +105,7 @@ jobs:
     # build. It saves the build and its Zig build cache under the key example-build-macos-arm64-<commit>, which the jobs that
     # need app-build restore.
     timeout-minutes: 60
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -187,7 +189,7 @@ jobs:
     # under the key example-package-macos-arm64-<commit>, which create-release restores.
     needs: app-build
     timeout-minutes: 60
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -246,7 +248,7 @@ jobs:
     # smoke tests.
     needs: app-build
     timeout-minutes: 50
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -305,7 +307,7 @@ jobs:
     # The app's smoke tests on macOS, in a real window on the runner's own display. They drive the build app-build made.
     needs: app-build
     timeout-minutes: 75
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -366,7 +368,7 @@ jobs:
     if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
     needs: [app-build, package, zig-unit-tests, app-smoke-tests, typescript-compile, typescript-unit-tests]
     timeout-minutes: 15
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:

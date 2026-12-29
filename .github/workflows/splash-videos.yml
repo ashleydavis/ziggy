@@ -1,7 +1,7 @@
 # The arm64 macOS jobs run on macos-26, the image macos-latest names (macos-26-arm64, version 20261130.0538.1, which passed),
 # so a macOS promotion in the fleet cannot change CI under unchanged code.
-# The Windows jobs run on windows-2022 rather than windows-latest: the windows-2025-vs2026 image built on 2026-12-07 carries no
-# unzip, which mise-action and the ffmpeg install unpack their downloads with, and windows-latest draws either that image or the one before it.
+# The Windows jobs run on windows-2025-vs2026, which carries WebView2 158 or later. windows-2022 carries WebView2 131, which pastes an empty
+# clipboard when the app sends the Edit menu's Paste, so the smoke test 13-menu-edit fails there.
 name: Splash videos
 
 # Builds the Ziggy template on every platform, starts it and records the screen from before it opens until after its splash
@@ -70,7 +70,7 @@ jobs:
 
   splash-video-windows:
     timeout-minutes: 40
-    runs-on: windows-2022
+    runs-on: windows-2025-vs2026
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -100,7 +100,8 @@ jobs:
         run: |
           asset=ffmpeg-n8.1-latest-win64-gpl-8.1.zip
           gh release download latest --repo BtbN/FFmpeg-Builds --pattern "$asset" --dir "$RUNNER_TEMP"
-          unzip -q "$RUNNER_TEMP/$asset" -d "$RUNNER_TEMP/ffmpeg"
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          "$SYSTEMROOT/System32/tar.exe" -xf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/ffmpeg"
           dirname "$(find "$RUNNER_TEMP/ffmpeg" -name ffmpeg.exe -type f | head -1)" >> "$GITHUB_PATH"
 
       - name: Install dependencies
