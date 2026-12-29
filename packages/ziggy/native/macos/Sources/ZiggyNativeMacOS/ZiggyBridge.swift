@@ -169,6 +169,10 @@ public final class ZiggyBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
             ZiggyBridge.fail("ziggy_window_opened failed")
         }
 
+        if CommandLine.arguments.dropFirst().contains("--no-gpu") {
+            // WKWebView has no setting that turns the graphics card off, so the user is told rather than left to think it is off.
+            FileHandle.standardError.write("--no-gpu has no effect on macOS, where the system's web view chooses how it draws.\n".data(using: .utf8)!)
+        }
         self.remoteControl = ZiggyBridge.remoteControlAddress(Array(CommandLine.arguments.dropFirst()))
         self.core = nil
         self.destroyed = false
@@ -312,9 +316,9 @@ public final class ZiggyBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
             config.test_mode = true
             config.remote_control = UnsafePointer(remoteControlText)
         }
-        // The command-line arguments after the program's name, for the app to read its own options from, without --remote-control
-        // and its address. The core copies them during ziggy_create.
-        let argumentTexts = ZiggyBridge.argumentsWithoutRemoteControl(Array(CommandLine.arguments.dropFirst())).map { ZiggyBridge.duplicate($0) }
+        // The command-line arguments after the program's name, for the app to read its options from. The core copies them during
+        // ziggy_create.
+        let argumentTexts = CommandLine.arguments.dropFirst().map { ZiggyBridge.duplicate($0) }
         defer {
             for text in argumentTexts {
                 free(text)
@@ -680,22 +684,6 @@ public final class ZiggyBridge: NSObject, WKScriptMessageHandler, WKNavigationDe
             ZiggyBridge.fail("--remote-control needs the remote control server's address after it")
         }
         return arguments[index + 1]
-    }
-
-    // The command-line arguments after the program's name without --remote-control and its address, so the app's own argument
-    // handling never sees them.
-    static func argumentsWithoutRemoteControl(_ arguments: [String]) -> [String] {
-        var kept: [String] = []
-        var index = 0
-        while index < arguments.count {
-            if arguments[index] == "--remote-control" {
-                index += 2
-                continue
-            }
-            kept.append(arguments[index])
-            index += 1
-        }
-        return kept
     }
 
     // The system's theme: dark when the AppleInterfaceStyle default is "Dark".

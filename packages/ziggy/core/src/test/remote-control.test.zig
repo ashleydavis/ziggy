@@ -656,13 +656,21 @@ test "a new-window message under remote control passes the connection's address 
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try startControlledCore(&native_app, &server);
+    // A native app gives the core the address and its whole command line, which has the option.
+    var pointers = [_][*:0]const u8{ "--remote-control", server.address() };
+    var config = native_app.config(1);
+    config.test_mode = true;
+    config.remote_control = server.address();
+    config.arg_count = pointers.len;
+    config.args = &pointers;
+    try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
+    try server.expectConnected();
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"new-window\",\"data\":{\"arguments\":[\"a\"]}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"id\":1,\"ok\":true,\"data\":{}}");
     const call = try native_app.lastCall(std.testing.io, std.testing.allocator, "new-window");
     defer if (call) |text| std.testing.allocator.free(text);
-    const expected = try std.fmt.allocPrint(std.testing.allocator, "{{\"type\":\"new-window\",\"callId\":0,\"arguments\":[\"a\",\"--remote-control\",\"{s}\"]}}", .{std.mem.span(server.address())});
+    const expected = try std.fmt.allocPrint(std.testing.allocator, "{{\"type\":\"new-window\",\"callId\":0,\"arguments\":[\"--remote-control\",\"{s}\",\"a\"]}}", .{std.mem.span(server.address())});
     defer std.testing.allocator.free(expected);
     try std.testing.expectEqualStrings(expected, call.?);
 }

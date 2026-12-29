@@ -56,7 +56,7 @@ fn freeFileDirectories(directories: FileDirectories) void {
 }
 
 //
-// on_create: sends the arguments it was given as an event, so a test can see --theme was taken out of them.
+// on_create: sends the arguments it was given as an event, so a test can see on_create receives the theme options.
 //
 fn recordArguments(services: core.HandlerServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, arguments: []const []const u8) anyerror!void {
     _ = timers;
@@ -157,7 +157,7 @@ test "the system's dark theme is the theme for the system setting" {
     try std.testing.expectEqualStrings("{\"type\":\"theme\",\"setting\":\"system\",\"theme\":\"dark\",\"background\":\"#000000\"}", text);
 }
 
-test "--theme sets the theme for the run and is taken out of the arguments on_create receives" {
+test "--theme sets the theme for the run, and on_create receives it with the other arguments" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var native_app: FakeNativeApp = undefined;
@@ -183,7 +183,7 @@ test "--theme sets the theme for the run and is taken out of the arguments on_cr
     const text = try themeText(&native_app);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("{\"type\":\"theme\",\"setting\":\"dark\",\"theme\":\"dark\",\"background\":\"#000000\"}", text);
-    try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "[\"--open\",\"a.txt\"]");
+    try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "[\"--open\",\"a.txt\",\"--theme\",\"dark\"]");
 }
 
 test "a bad --theme fails the start" {
@@ -210,7 +210,7 @@ test "a bad --theme fails the start" {
     try std.testing.expectError(error.UnknownTheme, native_app.start(std.testing.io, std.testing.allocator, config, app_with_arguments));
 }
 
-test "--light sets the theme for the run like --theme light, over the config file, and is taken out of the arguments" {
+test "--light sets the theme for the run like --theme light, over the config file, and on_create receives it" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var native_app: FakeNativeApp = undefined;
@@ -238,7 +238,7 @@ test "--light sets the theme for the run like --theme light, over the config fil
     const text = try themeText(&native_app);
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("{\"type\":\"theme\",\"setting\":\"light\",\"theme\":\"light\",\"background\":\"#ffffff\"}", text);
-    try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "[\"--open\",\"a.txt\"]");
+    try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "[\"--open\",\"--light\",\"a.txt\"]");
 }
 
 test "--system sets the setting system over the config file" {

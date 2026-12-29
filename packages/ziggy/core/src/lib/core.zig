@@ -510,10 +510,7 @@ const MainServices = struct {
         if (!self.config.has_new_window) {
             return error.NewWindowUnavailable;
         }
-        const window_arguments = try std.mem.concat(allocator, []const u8, &.{ self.arguments, arguments });
-        defer allocator.free(window_arguments);
-        const remote_control_address = if (self.config.remote_control) |address| std.mem.span(address) else null;
-        const new_arguments = try new_instance.instance_arguments(allocator, window_arguments, remote_control_address);
+        const new_arguments = try new_instance.instance_arguments(allocator, self.arguments, arguments);
         defer allocator.free(new_arguments);
         var replies = MessageQueue.init();
         defer replies.deinit();
@@ -1219,7 +1216,7 @@ fn mainThread(given: MainStart) void {
     // The run's theme, set inside the start block before on_create and read only once the block has succeeded.
     var theme_state: theme_lib.ThemeState = undefined;
     const start_failure: ?anyerror = failed: {
-        const taken_theme = theme_lib.takeArgument(main_thread_arena, start_data.arguments) catch |err| {
+        const argument_setting = theme_lib.argumentSetting(start_data.arguments) catch |err| {
             break :failed err;
         };
         const system_theme: theme_lib.Theme = switch (config.system_theme) {
@@ -1237,7 +1234,7 @@ fn mainThread(given: MainStart) void {
         const environment_setting = theme_lib.environmentSetting(environment_text) catch |err| {
             break :failed err;
         };
-        const given_setting: ?theme_lib.Setting = taken_theme.setting orelse environment_setting;
+        const given_setting: ?theme_lib.Setting = argument_setting orelse environment_setting;
         var setting: theme_lib.Setting = given_setting orelse .system;
         if (main_services.config_path) |theme_config_path| {
             const stored = config_state.config.get(?[]const u8, main_thread_arena, io, theme_config_path, "theme") catch |err| blk: {
@@ -1264,7 +1261,7 @@ fn mainThread(given: MainStart) void {
             };
         }
         if (app.on_create) |on_create| {
-            on_create(services, timers, io, allocator, taken_theme.remaining) catch |err| {
+            on_create(services, timers, io, allocator, start_data.arguments) catch |err| {
                 break :failed err;
             };
         }

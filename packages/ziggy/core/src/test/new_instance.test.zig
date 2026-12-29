@@ -34,7 +34,7 @@ fn waitForExit(pid: std.c.pid_t) !u8 {
 // Makes the arguments of a new window and frees them, for the allocation failure test.
 //
 fn argumentsAndFree(allocator: std.mem.Allocator) !void {
-    const arguments = try new_instance.instance_arguments(allocator, &.{ "a", "b" }, "127.0.0.1:4001");
+    const arguments = try new_instance.instance_arguments(allocator, &.{ "a", "b" }, &.{"c"});
     allocator.free(arguments);
 }
 
@@ -56,32 +56,25 @@ fn startAndWait(allocator: std.mem.Allocator) !void {
     _ = try waitForExit(@intCast(id));
 }
 
-test "the app's arguments pass through in order, and --remote-control with its address follow them" {
-    const without = try new_instance.instance_arguments(std.testing.allocator, &.{ "-geometry=640x480", "--open" }, null);
-    defer std.testing.allocator.free(without);
-    try std.testing.expectEqual(@as(usize, 2), without.len);
-    try std.testing.expectEqualStrings("-geometry=640x480", without[0]);
-    try std.testing.expectEqualStrings("--open", without[1]);
-
-    const with = try new_instance.instance_arguments(std.testing.allocator, &.{ "-geometry=640x480", "--open" }, "127.0.0.1:4001");
-    defer std.testing.allocator.free(with);
-    try std.testing.expectEqual(@as(usize, 4), with.len);
-    try std.testing.expectEqualStrings("-geometry=640x480", with[0]);
-    try std.testing.expectEqualStrings("--open", with[1]);
-    try std.testing.expectEqualStrings("--remote-control", with[2]);
-    try std.testing.expectEqualStrings("127.0.0.1:4001", with[3]);
+test "the window's own command line comes first, --remote-control included, and the app's arguments follow it" {
+    const arguments = try new_instance.instance_arguments(std.testing.allocator, &.{ "--no-gpu", "--remote-control", "127.0.0.1:4001" }, &.{ "-geometry=640x480", "--open" });
+    defer std.testing.allocator.free(arguments);
+    try std.testing.expectEqual(@as(usize, 5), arguments.len);
+    try std.testing.expectEqualStrings("--no-gpu", arguments[0]);
+    try std.testing.expectEqualStrings("--remote-control", arguments[1]);
+    try std.testing.expectEqualStrings("127.0.0.1:4001", arguments[2]);
+    try std.testing.expectEqualStrings("-geometry=640x480", arguments[3]);
+    try std.testing.expectEqualStrings("--open", arguments[4]);
 }
 
-test "no app arguments under remote control give the option and its address alone" {
-    const arguments = try new_instance.instance_arguments(std.testing.allocator, &.{}, "127.0.0.1:4001");
+test "no arguments on either side give an empty list" {
+    const arguments = try new_instance.instance_arguments(std.testing.allocator, &.{}, &.{});
     defer std.testing.allocator.free(arguments);
-    try std.testing.expectEqual(@as(usize, 2), arguments.len);
-    try std.testing.expectEqualStrings("--remote-control", arguments[0]);
-    try std.testing.expectEqualStrings("127.0.0.1:4001", arguments[1]);
+    try std.testing.expectEqual(@as(usize, 0), arguments.len);
 }
 
 test "an app argument of --remote-control fails with RemoteControlArgument" {
-    try std.testing.expectError(error.RemoteControlArgument, new_instance.instance_arguments(std.testing.allocator, &.{ "--open", "--remote-control" }, "127.0.0.1:4001"));
+    try std.testing.expectError(error.RemoteControlArgument, new_instance.instance_arguments(std.testing.allocator, &.{}, &.{ "--open", "--remote-control" }));
 }
 
 test "running out of memory making the arguments fails cleanly" {

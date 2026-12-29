@@ -20,6 +20,7 @@ const actions_lib = @import("actions.zig");
 const menu_lib = @import("menu.zig");
 const pickers_lib = @import("pickers.zig");
 const native_message = @import("native-message");
+const no_gpu_argument = @import("no-gpu-argument");
 const remote_control_arguments = @import("remote-control-arguments");
 const system_theme = @import("system-theme.zig");
 const splash = @import("splash");
@@ -230,7 +231,7 @@ const QueuedPick = struct {
 const NativeApp = struct {
     // The configuration the app passed in.
     app_config: AppConfig,
-    // The command line without --remote-control and its address, for the geometry option and the app.
+    // The command line, the program's name first, for the geometry option and the app.
     args: []const [:0]const u8,
     // The top level window.
     window: c.HWND,
@@ -335,16 +336,40 @@ const NativeApp = struct {
 };
 
 //
+// Makes the web view draw without the graphics card, by adding --disable-gpu to the browser arguments WebView2 reads from the
+// environment when it starts. Arguments the user has already set there are kept.
+//
+fn turnOffGpu(allocator: std.mem.Allocator) !void {
+    const name = std.unicode.utf8ToUtf16LeStringLiteral("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+    const disable_gpu = std.unicode.utf8ToUtf16LeStringLiteral("--disable-gpu");
+    var buffer: [4096]u16 = undefined;
+    const length = c.GetEnvironmentVariableW(name.ptr, &buffer, buffer.len);
+    if (length >= buffer.len) {
+        return error.BrowserArgumentsTooLong;
+    }
+    const given = buffer[0..length];
+    if (std.mem.indexOf(u16, given, disable_gpu) != null) {
+        return;
+    }
+    const arguments = try std.mem.concatWithSentinel(allocator, u16, &.{ given, std.unicode.utf8ToUtf16LeStringLiteral(" "), disable_gpu }, 0);
+    defer allocator.free(arguments);
+    if (c.SetEnvironmentVariableW(name.ptr, arguments.ptr) == 0) {
+        return error.EnvironmentFailed;
+    }
+}
+
+//
 // Runs the app and returns the process's exit code.
 //
 pub fn run(app_config: AppConfig, args: []const [:0]const u8) !u8 {
     const allocator = std.heap.c_allocator;
-    // The option is taken out first, so nothing that reads the command line after this sees it.
-    const taken = try remote_control_arguments.take(allocator, args);
-    defer allocator.free(taken.arguments);
+    const remote_control = try remote_control_arguments.remoteControlAddress(args);
+    if (no_gpu_argument.hasNoGpuArgument(args)) {
+        try turnOffGpu(allocator);
+    }
     var native_app: NativeApp = .{
         .app_config = app_config,
-        .args = taken.arguments,
+        .args = args,
         .window = null,
         .controller = null,
         .web_view = null,
@@ -355,7 +380,7 @@ pub fn run(app_config: AppConfig, args: []const [:0]const u8) !u8 {
         .ui_url = undefined,
         .inject_script = undefined,
         .data_directory = undefined,
-        .remote_control = taken.remote_control,
+        .remote_control = remote_control,
         .menu_actions = .empty,
         .menu_bar = null,
         .menu_cover = null,

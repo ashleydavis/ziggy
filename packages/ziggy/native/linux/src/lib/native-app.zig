@@ -12,6 +12,7 @@ const c = @import("gtk.zig");
 const z = @import("c");
 const menu_keys = @import("menu-keys.zig");
 const geometry_lib = @import("geometry.zig");
+const no_gpu_argument = @import("no-gpu-argument");
 const render_device = @import("render-device.zig");
 const native_message = @import("native-message");
 const remote_control_arguments = @import("remote-control-arguments");
@@ -70,7 +71,7 @@ const NativeApp = struct {
     app_config: AppConfig,
     // The app's private data directory, owned: freed with g_free when run returns.
     data_directory: [*:0]u8,
-    // The command line without --remote-control and its address, for the geometry option and the app.
+    // The command line, the program's name first, for the geometry option and the app.
     args: []const [:0]const u8,
     // The web view, once the window exists.
     web_view: ?*c.WebKitWebView,
@@ -105,6 +106,8 @@ const NativeApp = struct {
     // The remote control server's address from --remote-control, or null when the app was started without it. Test mode is on
     // exactly when it is set.
     remote_control: ?[:0]const u8,
+    // Whether the app was started with --no-gpu, so the web view draws without the graphics card, whose driver can crash it.
+    no_gpu: bool,
     // The window, once it exists.
     window: ?*c.GtkWindow,
     // Whether the developer tools window is showing.
@@ -123,12 +126,15 @@ const NativeApp = struct {
 // Runs the app and returns the process's exit code.
 //
 pub fn run(app_config: AppConfig, args: []const [:0]const u8) !u8 {
-    // The option is taken out first, so nothing that reads the command line after this sees it. GTK is given no arguments at
-    // all.
-    const taken = try remote_control_arguments.take(std.heap.c_allocator, args);
-    defer std.heap.c_allocator.free(taken.arguments);
+    const remote_control = try remote_control_arguments.remoteControlAddress(args);
+    const no_gpu = no_gpu_argument.hasNoGpuArgument(args);
     // Before GTK starts any thread, because choosing the card forks.
-    try render_device.chooseRenderDevice();
+    if (no_gpu) {
+        try render_device.turnOffGpu();
+    }
+    else {
+        try render_device.chooseRenderDevice();
+    }
     // GTK's accessibility bridge connects to the session bus when GTK starts. NO_AT_BRIDGE turns it off, before GTK reads it, so
     // the app makes no contact with the bus at start.
     if (c.setenv("NO_AT_BRIDGE", "1", 1) != 0) {
@@ -154,7 +160,7 @@ pub fn run(app_config: AppConfig, args: []const [:0]const u8) !u8 {
     var native_app = NativeApp{
         .app_config = app_config,
         .data_directory = data_directory,
-        .args = taken.arguments,
+        .args = args,
         .web_view = null,
         .overlay = null,
         .splash_picture = null,
@@ -170,7 +176,8 @@ pub fn run(app_config: AppConfig, args: []const [:0]const u8) !u8 {
         .core = null,
         .open_pick = null,
         .open_screenshot = null,
-        .remote_control = taken.remote_control,
+        .remote_control = remote_control,
+        .no_gpu = no_gpu,
         .window = null,
         .inspector_open = false,
         .fullscreen = false,
@@ -386,6 +393,9 @@ fn start(native_app: *NativeApp) !void {
     native_app.web_view = web_view;
     splashEvent("app-web-view-created");
     c.webkit_settings_set_enable_developer_extras(c.webkit_web_view_get_settings(web_view), 1);
+    if (native_app.no_gpu) {
+        c.webkit_settings_set_hardware_acceleration_policy(c.webkit_web_view_get_settings(web_view), c.WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER);
+    }
     // The popup blocker drops a window.open or a target="_blank" that no click of the user's ran. onCreate and onDecidePolicy open
     // each new window with the system's opener or drop it.
     c.webkit_settings_set_javascript_can_open_windows_automatically(c.webkit_web_view_get_settings(web_view), 1);

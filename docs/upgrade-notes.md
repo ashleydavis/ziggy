@@ -8,6 +8,8 @@ What an app has to change to move to each version of Ziggy, newest first. The `/
 - **Android: `ZiggyNativeApp` no longer takes the limit.** Remove the last argument, so `new ZiggyNativeApp(this, webView, "my_app", 5, 2)` becomes `new ZiggyNativeApp(this, webView, "my_app", 5)`, and give the number as `.mobile` in `.child_tasks_max` when it is not 2.
 - **`FakeNativeApp.config` takes only the number of worker threads.** Remove the second argument in the app's backend tests. A test that needs a particular limit sets `child_tasks_max.desktop` on a copy of the app it starts.
 - **A program that makes its own `ziggy_config` removes `max_concurrent_child_tasks`,** which is gone from `ziggy.h` and `ZiggyConfig`.
+- **`--no-gpu` is Ziggy's.** It draws the app's window without the graphics card on Linux and Windows. See [Running without the graphics card](user-guide/no-gpu.md).
+- **`on_create` receives every option on the command line,** including Ziggy's own: `--remote-control` and its address, `--theme` and its value, `--light`, `--dark`, `--system` and `--no-gpu`. An app that rejects options it does not know, or reads every argument as a file, has to accept these.
 
 ## v0.0.35
 

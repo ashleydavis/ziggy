@@ -1,5 +1,5 @@
 //
-// Tests of the theme setting: parsing, resolving, taking --theme from the command line, the run's state, its JSON and the window
+// Tests of the theme setting: parsing, resolving, reading --theme from the command line, the run's state, its JSON and the window
 // background colour text.
 //
 
@@ -26,59 +26,37 @@ test "resolve gives the system theme for system and the setting itself otherwise
     try std.testing.expectEqual(theme.Theme.light, theme.resolve(.system, .light));
 }
 
-test "--theme and its value are taken out, and the rest pass through in order" {
-    const taken = try theme.takeArgument(std.testing.allocator, &.{ "--open", "a.txt", "--theme", "dark", "-geometry=800x600" });
-    defer std.testing.allocator.free(taken.remaining);
-    try std.testing.expectEqual(theme.Setting.dark, taken.setting.?);
-    try std.testing.expectEqual(@as(usize, 3), taken.remaining.len);
-    try std.testing.expectEqualStrings("--open", taken.remaining[0]);
-    try std.testing.expectEqualStrings("a.txt", taken.remaining[1]);
-    try std.testing.expectEqualStrings("-geometry=800x600", taken.remaining[2]);
+test "--theme gives the setting after it, wherever it is" {
+    try std.testing.expectEqual(@as(?theme.Setting, .dark), try theme.argumentSetting(&.{ "--open", "a.txt", "--theme", "dark", "-geometry=800x600" }));
 }
 
-test "an argument list without --theme passes through unchanged" {
-    const arguments = [_][]const u8{ "--open", "a.txt" };
-    const taken = try theme.takeArgument(std.testing.allocator, &arguments);
-    defer std.testing.allocator.free(taken.remaining);
-    try std.testing.expect(taken.setting == null);
-    try std.testing.expectEqual(arguments.len, taken.remaining.len);
-    for (arguments, taken.remaining) |given, passed| {
-        try std.testing.expectEqualStrings(given, passed);
-    }
+test "an argument list without a theme option gives no setting" {
+    try std.testing.expectEqual(@as(?theme.Setting, null), try theme.argumentSetting(&.{ "--open", "a.txt" }));
+    try std.testing.expectEqual(@as(?theme.Setting, null), try theme.argumentSetting(&.{}));
 }
 
 test "--theme with no value after it is an error" {
-    try std.testing.expectError(error.ThemeValueMissing, theme.takeArgument(std.testing.allocator, &.{ "--open", "--theme" }));
+    try std.testing.expectError(error.ThemeValueMissing, theme.argumentSetting(&.{ "--open", "--theme" }));
 }
 
 test "--theme given twice is an error" {
-    try std.testing.expectError(error.ThemeGivenTwice, theme.takeArgument(std.testing.allocator, &.{ "--theme", "light", "--theme", "dark" }));
+    try std.testing.expectError(error.ThemeGivenTwice, theme.argumentSetting(&.{ "--theme", "light", "--theme", "dark" }));
 }
 
 test "--theme with a value that is not a setting is an error" {
-    try std.testing.expectError(error.UnknownTheme, theme.takeArgument(std.testing.allocator, &.{ "--theme", "night" }));
+    try std.testing.expectError(error.UnknownTheme, theme.argumentSetting(&.{ "--theme", "night" }));
 }
 
-test "--light, --dark and --system are taken out as the setting, and the rest pass through in order" {
-    const cases = [_]struct { option: []const u8, setting: theme.Setting }{
-        .{ .option = "--light", .setting = .light },
-        .{ .option = "--dark", .setting = .dark },
-        .{ .option = "--system", .setting = .system },
-    };
-    for (cases) |case| {
-        const taken = try theme.takeArgument(std.testing.allocator, &.{ "--open", case.option, "a.txt" });
-        defer std.testing.allocator.free(taken.remaining);
-        try std.testing.expectEqual(case.setting, taken.setting.?);
-        try std.testing.expectEqual(@as(usize, 2), taken.remaining.len);
-        try std.testing.expectEqualStrings("--open", taken.remaining[0]);
-        try std.testing.expectEqualStrings("a.txt", taken.remaining[1]);
-    }
+test "--light, --dark and --system each give their setting" {
+    try std.testing.expectEqual(@as(?theme.Setting, .light), try theme.argumentSetting(&.{ "--open", "--light", "a.txt" }));
+    try std.testing.expectEqual(@as(?theme.Setting, .dark), try theme.argumentSetting(&.{ "--open", "--dark", "a.txt" }));
+    try std.testing.expectEqual(@as(?theme.Setting, .system), try theme.argumentSetting(&.{ "--open", "--system", "a.txt" }));
 }
 
 test "two theme options together are an error" {
-    try std.testing.expectError(error.ThemeGivenTwice, theme.takeArgument(std.testing.allocator, &.{ "--light", "--dark" }));
-    try std.testing.expectError(error.ThemeGivenTwice, theme.takeArgument(std.testing.allocator, &.{ "--theme", "light", "--system" }));
-    try std.testing.expectError(error.ThemeGivenTwice, theme.takeArgument(std.testing.allocator, &.{ "--dark", "--theme", "dark" }));
+    try std.testing.expectError(error.ThemeGivenTwice, theme.argumentSetting(&.{ "--light", "--dark" }));
+    try std.testing.expectError(error.ThemeGivenTwice, theme.argumentSetting(&.{ "--theme", "light", "--system" }));
+    try std.testing.expectError(error.ThemeGivenTwice, theme.argumentSetting(&.{ "--dark", "--theme", "dark" }));
 }
 
 test "environmentSetting reads a setting and gives null for a missing or empty value" {
@@ -90,18 +68,6 @@ test "environmentSetting reads a setting and gives null for a missing or empty v
 
 test "environmentSetting rejects a value that is not a setting" {
     try std.testing.expectError(error.UnknownTheme, theme.environmentSetting("night"));
-}
-
-test "running out of memory taking --theme fails cleanly" {
-    try std.testing.checkAllAllocationFailures(std.testing.allocator, takeAndFree, .{});
-}
-
-//
-// Takes --theme from an argument list and frees what it made, for the allocation failure test.
-//
-fn takeAndFree(allocator: std.mem.Allocator) !void {
-    const taken = try theme.takeArgument(allocator, &.{ "--open", "a.txt", "--theme", "dark", "x" });
-    allocator.free(taken.remaining);
 }
 
 test "applySetting reports a change of the setting or the theme, and nothing otherwise" {

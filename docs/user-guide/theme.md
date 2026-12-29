@@ -10,7 +10,7 @@ Ziggy's theme is a setting the user chooses: `light`, `dark` or `system`, where 
 
 A missing key means `system`. An unknown value is logged and the app runs with `system`.
 
-`--theme <light|dark|system>` on the app's command line sets the setting for one run, whatever the config file holds, without writing it to the config file. `--light`, `--dark` and `--system` are short for `--theme light`, `--theme dark` and `--theme system`. Giving more than one of these fails the start with `ThemeGivenTwice`. On Android the extra `ziggy.theme` does the same, because an Android app is started with an Intent. A bad value fails the start with `UnknownTheme`. Ziggy takes these options out of the arguments before the app's `on_create` gets them.
+`--theme <light|dark|system>` on the app's command line sets the setting for one run, whatever the config file holds, without writing it to the config file. `--light`, `--dark` and `--system` are short for `--theme light`, `--theme dark` and `--theme system`. Giving more than one of these fails the start with `ThemeGivenTwice`. On Android the extra `ziggy.theme` does the same, because an Android app is started with an Intent. A bad value fails the start with `UnknownTheme`. The app's `on_create` receives these options with the rest of the command line.
 
 The environment variable `ZIGGY_THEME` (`light`, `dark` or `system`) sets the setting for a run in the same way when the command line has none of these options. An empty value counts as unset, and any other value fails the start with `UnknownTheme`. A window the app starts inherits the environment, so it takes the same setting. The order is: the command line, then `ZIGGY_THEME`, then the config file, then `system`.
 

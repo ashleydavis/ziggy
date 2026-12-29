@@ -46,6 +46,7 @@ Read the guides in this order:
 15. [Testing your app](user-guide/testing.md): unit tests, smoke tests and the remote control connection.
 16. [Distributing your app](user-guide/distributing-your-app.md): packaging, signing and getting builds to testers and app stores.
 17. [App icons and splash screens](user-guide/app-icons-and-splash.md): the icon and splash art every platform needs, the `.splash` field and the frontend's splash overlay.
+18. [Running without the graphics card](user-guide/no-gpu.md): --no-gpu, for a user whose graphics driver crashes the app's page.
 
 Also:
 

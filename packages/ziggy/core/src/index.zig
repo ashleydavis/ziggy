@@ -17,6 +17,7 @@ pub const ziggy_api = @import("lib/ziggy-api.zig");
 pub const jni = @import("lib/jni.zig");
 pub const remote_control = @import("lib/remote-control.zig");
 pub const remote_control_arguments = @import("lib/remote-control-arguments.zig");
+pub const no_gpu_argument = @import("lib/no-gpu-argument.zig");
 pub const new_instance = @import("lib/new_instance.zig");
 pub const app_windows = @import("lib/app_windows.zig");
 pub const theme = @import("lib/theme.zig");

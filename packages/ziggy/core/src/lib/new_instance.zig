@@ -16,27 +16,19 @@ const kernel32 = struct {
 };
 
 //
-// The arguments of a new window: the app's own arguments followed by --remote-control and the address when the app runs under a
-// remote control server, so the new window connects to the same server. The strings are not copied, and the caller frees the list
-// with the allocator. Fails with RemoteControlArgument when an app argument is --remote-control, because the window would then get
-// the option twice and refuse to start.
+// The arguments of a new window: the command line of the window that opens it, without the program's name, followed by the arguments
+// the app gives. Under remote control the opening window's command line has --remote-control and the address, so the new window
+// connects to the same server. The strings are not copied, and the caller frees the list with the allocator. Fails with
+// RemoteControlArgument when an argument the app gives is --remote-control, because the window would then get the option twice and
+// refuse to start.
 //
-pub fn instance_arguments(allocator: std.mem.Allocator, app_arguments: []const []const u8, remote_control: ?[]const u8) ![]const []const u8 {
-    const extra: usize = if (remote_control != null) 2 else 0;
-    var arguments: std.ArrayList([]const u8) = try .initCapacity(allocator, app_arguments.len + extra);
-    errdefer arguments.deinit(allocator);
+pub fn instance_arguments(allocator: std.mem.Allocator, window_arguments: []const []const u8, app_arguments: []const []const u8) ![]const []const u8 {
     for (app_arguments) |argument| {
         if (std.mem.eql(u8, argument, "--remote-control")) {
             return error.RemoteControlArgument;
         }
-        arguments.appendAssumeCapacity(argument);
     }
-    if (remote_control) |address| {
-        arguments.appendAssumeCapacity("--remote-control");
-        arguments.appendAssumeCapacity(address);
-    }
-    std.debug.assert(arguments.items.len == app_arguments.len + extra);
-    return try arguments.toOwnedSlice(allocator);
+    return try std.mem.concat(allocator, []const u8, &.{ window_arguments, app_arguments });
 }
 
 //

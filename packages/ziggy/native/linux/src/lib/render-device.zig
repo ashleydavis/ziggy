@@ -96,3 +96,33 @@ fn renderDeviceWorks(device_path: [*:0]const u8) !bool {
     const wait_status: u32 = @bitCast(status);
     return std.c.W.IFEXITED(wait_status) and std.c.W.EXITSTATUS(wait_status) == 0;
 }
+
+//
+// Keeps the graphics card and its driver out of the app and the web view's processes, for --no-gpu. WebKitGTK sets up EGL even
+// when it draws without the card, and that alone loads the card's driver, so EGL and GLX are given Mesa's software drawing. The
+// processes the app starts read these from its environment. Must be called before the program starts any thread.
+//
+pub fn turnOffGpu() !void {
+    // WebKitGTK shares what it draws with the window through the graphics card unless this is set.
+    try setEnvironment("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    // Makes Mesa draw with the processor.
+    try setEnvironment("LIBGL_ALWAYS_SOFTWARE", "1");
+    // Without Mesa's own file, naming it would leave the app with no EGL library at all.
+    const mesa_egl_file = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
+    if (std.c.access(mesa_egl_file, std.c.F_OK) == 0) {
+        try setEnvironment("__EGL_VENDOR_LIBRARY_FILENAMES", mesa_egl_file);
+        try setEnvironment("__GLX_VENDOR_LIBRARY_NAME", "mesa");
+    }
+    else {
+        std.debug.print("ziggy native app: {s} does not exist, so --no-gpu cannot keep the graphics card's driver from being loaded.\n", .{mesa_egl_file});
+    }
+}
+
+//
+// Sets an environment variable for the app and every process it starts.
+//
+fn setEnvironment(name: [*:0]const u8, value: [*:0]const u8) !void {
+    if (c.setenv(name, value, 1) != 0) {
+        return error.SetEnvironmentFailed;
+    }
+}

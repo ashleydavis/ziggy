@@ -49,27 +49,13 @@ pub fn resolve(setting: Setting, system: Theme) Theme {
 }
 
 //
-// The command line with --theme taken out.
+// The setting the theme options give in the argument list, which has no program name: --theme and the setting after it, or --light,
+// --dark or --system, each short for --theme and that setting. Null when the list has none of them. Fails with ThemeValueMissing
+// when --theme is the last argument, ThemeGivenTwice when more than one of them is given and UnknownTheme for a value that is not
+// a setting.
 //
-pub const TakenTheme = struct {
-    // The setting after --theme, or null when the command line has none.
-    setting: ?Setting,
-    // The command line without --theme and its value, allocated with the allocator given to take. The strings are the command
-    // line's own.
-    remaining: []const []const u8,
-};
-
-//
-// Takes the theme options out of the argument list, which has no program name: --theme and the setting after it, or --light, --dark
-// or --system, each short for --theme and that setting. Fails with ThemeValueMissing when --theme is the last argument,
-// ThemeGivenTwice when more than one of them is given and UnknownTheme for a value that is not a setting. The caller frees
-// `remaining` with the allocator.
-//
-pub fn takeArgument(allocator: std.mem.Allocator, arguments: []const []const u8) !TakenTheme {
+pub fn argumentSetting(arguments: []const []const u8) !?Setting {
     var setting: ?Setting = null;
-    var taken: usize = 0;
-    var remaining: std.ArrayList([]const u8) = try .initCapacity(allocator, arguments.len);
-    errdefer remaining.deinit(allocator);
     var index: usize = 0;
     while (index < arguments.len) : (index += 1) {
         const argument = arguments[index];
@@ -79,12 +65,10 @@ pub fn takeArgument(allocator: std.mem.Allocator, arguments: []const []const u8)
                     return error.ThemeGivenTwice;
                 }
                 setting = short;
-                taken += 1;
                 continue;
             } else |_| {}
         }
         if (!std.mem.eql(u8, argument, "--theme")) {
-            remaining.appendAssumeCapacity(argument);
             continue;
         }
         if (index + 1 >= arguments.len) {
@@ -94,14 +78,9 @@ pub fn takeArgument(allocator: std.mem.Allocator, arguments: []const []const u8)
             return error.ThemeGivenTwice;
         }
         setting = try parseSetting(arguments[index + 1]);
-        taken += 2;
         index += 1;
     }
-    std.debug.assert(remaining.items.len + taken == arguments.len);
-    return .{
-        .setting = setting,
-        .remaining = try remaining.toOwnedSlice(allocator),
-    };
+    return setting;
 }
 
 //

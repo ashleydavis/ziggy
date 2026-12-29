@@ -21,7 +21,7 @@ The frontend and the script that exposes `window.ziggy` (`ziggy-inject.js`, from
 
 ## Remote control
 
-When the app is started with `--remote-control <host:port>`, the native app takes the option and its address out of the command-line arguments, so the app's own argument handling never sees them. It tells the backend it is in test mode and passes the address on. The backend then connects to the remote control server there. A `--remote-control` with no address after it ends the app.
+When the app is started with `--remote-control <host:port>`, the native app tells the backend it is in test mode and passes the address on. The backend then connects to the remote control server there. A `--remote-control` with no address after it ends the app.
 
 ## New windows
 

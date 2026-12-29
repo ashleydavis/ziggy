@@ -302,6 +302,9 @@ pub extern fn webkit_web_view_set_zoom_level(web_view: *WebKitWebView, zoom_leve
 pub extern fn webkit_web_view_execute_editing_command(web_view: *WebKitWebView, command: [*:0]const u8) void;
 pub extern fn webkit_web_view_get_settings(web_view: *WebKitWebView) *WebKitSettings;
 pub extern fn webkit_web_view_get_inspector(web_view: *WebKitWebView) *WebKitWebInspector;
+// WebKitHardwareAccelerationPolicy, in WebKitGTK 4.1: on demand is 0, always is 1 and never is 2.
+pub const WEBKIT_HARDWARE_ACCELERATION_POLICY_NEVER: c_int = 2;
+pub extern fn webkit_settings_set_hardware_acceleration_policy(settings: *WebKitSettings, policy: c_int) void;
 pub extern fn webkit_settings_set_enable_developer_extras(settings: *WebKitSettings, enabled: gboolean) void;
 pub extern fn webkit_settings_set_javascript_can_open_windows_automatically(settings: *WebKitSettings, enabled: gboolean) void;
 pub extern fn webkit_web_inspector_show(inspector: *WebKitWebInspector) void;
