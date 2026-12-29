@@ -29,6 +29,10 @@ report_value() {
 
 start_test_app
 
+if [ "$EXPERIMENT_FOREGROUND" != "unchanged" ]; then
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$(windows_native_path "$ZIGGY_SMOKE_DIR/../root-cause/set-foreground.ps1")" -Target "$EXPERIMENT_FOREGROUND" 2>&1 || fail "SETUP: could not set the foreground window"
+fi
+
 insert_text notes "hello world"
 report_value insert "hello world" || fail "insert"
 choose_menu_item select-all
