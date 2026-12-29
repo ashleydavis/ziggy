@@ -1,6 +1,18 @@
 // Sends variants of the app's paste key event to its page through the DevTools protocol and prints what each one did.
 const port = process.argv[2];
-const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+async function readVersion(): Promise<any> {
+    for (let attempt = 1; attempt <= 30; attempt++) {
+        try {
+            return await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+        }
+        catch (error) {
+            console.log(`VARIANT port ${port} attempt ${attempt}: ${error}`);
+            await Bun.sleep(1000);
+        }
+    }
+    throw new Error("the DevTools port never opened");
+}
+const version = await readVersion();
 console.log(`VARIANT browser ${version.Browser}`);
 const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
 const page = targets.find((target: any) => target.type === "page" && target.url.includes("ziggy-app.invalid"));
@@ -24,7 +36,19 @@ async function evaluate(expression: string): Promise<string> {
     if (reply.error || reply.result.exceptionDetails) throw new Error(JSON.stringify(reply));
     return reply.result.result.value;
 }
-await evaluate(`window.seenEvents = []; for (const name of ["keydown", "keypress", "paste", "input"]) document.addEventListener(name, event => window.seenEvents.push(name), true); "ok"`);
+await evaluate(`(() => {
+    window.seenEvents = [];
+    const describe = element => element ? element.tagName + "#" + (element.dataset ? element.dataset.id : "") : "none";
+    for (const name of ["keydown", "keypress", "keyup", "beforeinput", "paste", "input", "focus", "blur", "select"]) {
+        for (const phase of [true, false]) {
+            window.addEventListener(name, event => {
+                const notes = document.querySelector('[data-id="notes"]');
+                window.seenEvents.push(Math.round(performance.now() - window.sentAt) + "ms " + name + (phase ? "/capture" : "/bubble") + " target=" + describe(event.target) + " type=" + (event.inputType || "") + " key=" + (event.key || "") + " data=" + (event.clipboardData ? event.clipboardData.getData("text/plain") : event.data) + " prevented=" + event.defaultPrevented + " value=[" + notes.value + "]");
+            }, phase);
+        }
+    }
+    return "ok";
+})()`);
 
 const paste = { commands: ["paste"] };
 const variants: [string, object][] = [
@@ -39,14 +63,21 @@ const variants: [string, object][] = [
     ["ctrl-v-without-the-command", { type: "keyDown", key: "v", code: "KeyV", windowsVirtualKeyCode: 86, modifiers: 2 }],
     ["as-the-app-sends-again", { type: "keyDown", ...paste }],
 ];
-for (const [name, params] of variants) {
-    await evaluate(`(() => { const notes = document.querySelector('[data-id="notes"]'); notes.focus(); notes.value = ""; window.seenEvents.length = 0; return "ok"; })()`);
+async function runVariant(name: string, params: object): Promise<void> {
+    const before = await evaluate(`(() => { const notes = document.querySelector('[data-id="notes"]'); notes.focus(); notes.value = ""; window.seenEvents.length = 0; window.sentAt = performance.now(); return "hasFocus=" + document.hasFocus() + " active=" + document.activeElement.tagName + " visible=" + document.visibilityState; })()`);
     const reply = await send("Input.dispatchKeyEvent", params);
-    await Bun.sleep(1500);
-    const value = await evaluate(`document.querySelector('[data-id="notes"]').value`);
-    const events = await evaluate(`window.seenEvents.join(",")`);
+    const values: string[] = [];
+    for (let poll = 0; poll < 6; poll++) {
+        await Bun.sleep(300);
+        values.push(await evaluate(`document.querySelector('[data-id="notes"]').value`));
+    }
+    const events = await evaluate(`window.seenEvents.join("\\n")`);
     let result = "NOTHING";
-    if (value === "from the clipboard") result = "PASTED";
-    console.log(`VARIANT ${name}: ${result} value=[${value}] page-events=[${events}] reply=${JSON.stringify(reply.error ?? reply.result)}`);
+    if (values.at(-1) === "from the clipboard") result = "PASTED";
+    console.log(`VARIANT ${name}: ${result} ${before} values=${JSON.stringify(values)} reply=${JSON.stringify(reply.error ?? reply.result)}`);
+    for (const line of events.split("\n")) console.log(`VARIANT     ${line}`);
+}
+for (const order of [variants, [...variants].reverse()]) {
+    for (const [name, params] of order) await runVariant(name, params);
 }
 socket.close();
