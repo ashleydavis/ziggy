@@ -1,30 +1,47 @@
 #!/usr/bin/env bash
 
-# The Edit menu's items edit the text area: select all, cut, paste, copy, undo and redo.
+# Root cause experiment: the first half of 13-menu-edit, up to the paste that never arrived, with a probe of the clipboard.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../lib/common.sh"
 
+probe() {
+    echo "PROBE at: $1"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$(windows_native_path "$ZIGGY_SMOKE_DIR/../root-cause/probe.ps1")" 2>&1
+}
+
+# Prints whether the notes hold the text within 10 seconds.
+report_value() {
+    local waited=0
+    local shown=""
+    while [ "$waited" -lt 10 ]; do
+        shown="$(control '{"command":"get-value","dataId":"notes"}')" || exit 1
+        shown="$(printf '%s' "$shown" | jq -rb '.value')"
+        if [ "$shown" = "$2" ]; then
+            echo "STEP $1: notes hold \"$shown\" after $waited s"
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    echo "STEP $1: MISSING, notes hold \"$shown\" and not \"$2\""
+    return 1
+}
+
 start_test_app
 
-# Cut takes everything out, and paste puts it back.
 insert_text notes "hello world"
-wait_for_value notes "hello world"
+report_value insert "hello world" || fail "insert"
 choose_menu_item select-all
 choose_menu_item cut
-wait_for_value notes ""
+report_value cut "" || fail "cut"
 choose_menu_item paste
-wait_for_value notes "hello world"
-
-# Copy keeps the text, and a paste adds it again after what replaced the selection.
-choose_menu_item select-all
-choose_menu_item copy
-insert_text notes "X"
-wait_for_value notes "X"
+if report_value paste "hello world"; then
+    probe "after a paste that worked"
+    exit 0
+fi
+probe "after a paste that did not arrive"
 choose_menu_item paste
-wait_for_value notes "Xhello world"
-
-# Undo takes the paste back, and redo does it again.
-choose_menu_item undo
-wait_for_value notes "X"
-choose_menu_item redo
-wait_for_value notes "Xhello world"
+report_value second-paste "hello world"
+press_key CmdOrCtrl+V
+report_value ctrl-v "hello world"
+fail "the first paste never arrived"

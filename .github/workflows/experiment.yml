@@ -1,0 +1,42 @@
+# Root cause experiment for the 13-menu-edit failure on Windows. Runs one scenario on the build CI made for the failed commit.
+name: Experiment
+on:
+  push:
+    branches:
+      - tmp-root-cause-windows-menu-paste
+jobs:
+  menu-paste:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2022, windows-latest]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+      - shell: bash
+        run: bun install
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ziggy-build
+            .zig-cache
+            apps/ziggy-template/.zig-cache
+            apps/ziggy-test-app/.zig-cache
+          key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+          fail-on-cache-miss: true
+      - name: Run the scenario
+        shell: bash
+        run: |
+          export ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/ziggy-build/app"
+          export ZIGGY_PER_TEST_TIMEOUT=240
+          failures=0
+          for run in 1 2 3; do
+              echo "=== run $run on ${{ matrix.image }}"
+              bash smoke-tests/run.sh windows 13-menu-edit || failures=$((failures + 1))
+          done
+          echo "RESULT ${{ matrix.image }}: $failures of 3 runs failed"
+          [ "$failures" -eq 0 ]
