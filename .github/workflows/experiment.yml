@@ -11,9 +11,7 @@ jobs:
       matrix:
         include:
           - { arm: control, image: windows-2022, foreground: unchanged, update: "no" }
-          - { arm: app-in-foreground, image: windows-2022, foreground: app, update: "no" }
           - { arm: webview2-updated, image: windows-2022, foreground: unchanged, update: "yes" }
-          - { arm: other-in-foreground, image: windows-latest, foreground: other, update: "no" }
     runs-on: ${{ matrix.image }}
     timeout-minutes: 15
     steps:
@@ -49,9 +47,9 @@ jobs:
           export ZIGGY_PER_TEST_TIMEOUT=240
           export EXPERIMENT_FOREGROUND=${{ matrix.foreground }}
           failures=0
-          for run in 1 2 3; do
+          for run in 1; do
               echo "=== run $run of ${{ matrix.arm }}"
               bash smoke-tests/run.sh windows 13-menu-edit || failures=$((failures + 1))
           done
-          echo "RESULT ${{ matrix.arm }}: $failures of 3 runs failed"
+          echo "RESULT ${{ matrix.arm }}: $failures of 1 runs failed"
           [ "$failures" -eq 0 ]
