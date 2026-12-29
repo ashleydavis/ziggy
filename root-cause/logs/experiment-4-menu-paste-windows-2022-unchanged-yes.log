@@ -1,0 +1,237 @@
+﻿2026-12-29T08:47:32.8763699Z Current runner version: '2.338.2'
+2026-12-29T08:47:32.8794502Z ##[group]Runner Image Provisioner
+2026-12-29T08:47:32.8795759Z Hosted Compute Agent
+2026-12-29T08:47:32.8796699Z Version: 20261207.648
+2026-12-29T08:47:32.8797666Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-29T08:47:32.8798749Z Build Date: 2026-12-07T12:11:09Z
+2026-12-29T08:47:32.8799435Z Worker ID: {71790bc5-8aa1-4b50-b08a-a8f2a077dd85}
+2026-12-29T08:47:32.8800137Z Region: eastus
+2026-12-29T08:47:32.8800604Z Cloud: Azure
+2026-12-29T08:47:32.8801075Z ##[endgroup]
+2026-12-29T08:47:32.8802477Z ##[group]Operating System
+2026-12-29T08:47:32.8803134Z Microsoft Windows Server 2022
+2026-12-29T08:47:32.8803707Z 10.0.20348
+2026-12-29T08:47:32.8804163Z Datacenter
+2026-12-29T08:47:32.8804631Z ##[endgroup]
+2026-12-29T08:47:32.8805133Z ##[group]Runner Image
+2026-12-29T08:47:32.8805662Z Image: windows-2022
+2026-12-29T08:47:32.8806172Z Version: 20261213.394.1
+2026-12-29T08:47:32.8807458Z Included Software: https://github.com/actions/runner-images/blob/win22/20261213.394/images/windows/Windows2022-Readme.md
+2026-12-29T08:47:32.8808921Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261213.394
+2026-12-29T08:47:32.8809784Z ##[endgroup]
+2026-12-29T08:47:32.8810856Z ##[group]GITHUB_TOKEN Permissions
+2026-12-29T08:47:32.8812744Z Contents: read
+2026-12-29T08:47:32.8813342Z Metadata: read
+2026-12-29T08:47:32.8813960Z Packages: read
+2026-12-29T08:47:32.8814436Z ##[endgroup]
+2026-12-29T08:47:32.8816387Z Secret source: Actions
+2026-12-29T08:47:32.8817260Z Cache mode: write
+2026-12-29T08:47:32.8817936Z Prepare workflow directory
+2026-12-29T08:47:32.9123902Z Prepare all required actions
+2026-12-29T08:47:32.9192726Z Getting action download info
+2026-12-29T08:47:33.1683738Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-29T08:47:33.3016217Z Download action repository 'oven-sh/setup-bun@v2' (SHA:0c5077e51419868618aeaa5fe8019c62421857d6)
+2026-12-29T08:47:33.4327304Z Download action repository 'actions/cache@v4' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-12-29T08:47:33.7229889Z Complete job name: menu-paste (webview2-updated, windows-2022, unchanged, yes)
+2026-12-29T08:47:33.9155383Z ##[group]Run actions/checkout@v4
+2026-12-29T08:47:33.9156584Z with:
+2026-12-29T08:47:33.9157077Z   repository: ashleydavis/ziggy
+2026-12-29T08:47:33.9161675Z   token: ***
+2026-12-29T08:47:33.9162062Z   ssh-strict: true
+2026-12-29T08:47:33.9162453Z   ssh-user: git
+2026-12-29T08:47:33.9162855Z   persist-credentials: true
+2026-12-29T08:47:33.9163299Z   clean: true
+2026-12-29T08:47:33.9163700Z   sparse-checkout-cone-mode: true
+2026-12-29T08:47:33.9164171Z   fetch-depth: 1
+2026-12-29T08:47:33.9164550Z   fetch-tags: false
+2026-12-29T08:47:33.9164935Z   show-progress: true
+2026-12-29T08:47:33.9165331Z   lfs: false
+2026-12-29T08:47:33.9165693Z   submodules: false
+2026-12-29T08:47:33.9166096Z   set-safe-directory: true
+2026-12-29T08:47:33.9166547Z   allow-unsafe-pr-checkout: false
+2026-12-29T08:47:33.9167239Z ##[endgroup]
+2026-12-29T08:47:34.0610765Z Syncing repository: ashleydavis/ziggy
+2026-12-29T08:47:34.0612430Z ##[group]Getting Git version info
+2026-12-29T08:47:34.0613063Z Working directory is 'D:\a\ziggy\ziggy'
+2026-12-29T08:47:34.1637007Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-29T08:47:34.5153484Z git version 2.56.1.windows.2
+2026-12-29T08:47:34.5191232Z ##[endgroup]
+2026-12-29T08:47:34.5209072Z Temporarily overriding HOME='D:\a\_temp\3a5ded2f-5864-4a90-9e50-a827e8989893' before making global git config changes
+2026-12-29T08:47:34.5211315Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T08:47:34.5219503Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-29T08:47:34.5821010Z Deleting the contents of 'D:\a\ziggy\ziggy'
+2026-12-29T08:47:34.5825948Z ##[group]Initializing the repository
+2026-12-29T08:47:34.5836039Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\ziggy\ziggy
+2026-12-29T08:47:34.6563783Z Initialized empty Git repository in D:/a/ziggy/ziggy/.git/
+2026-12-29T08:47:34.6600772Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/ashleydavis/ziggy
+2026-12-29T08:47:34.7242120Z ##[endgroup]
+2026-12-29T08:47:34.7244256Z ##[group]Disabling automatic garbage collection
+2026-12-29T08:47:34.7250116Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-29T08:47:34.7521355Z ##[endgroup]
+2026-12-29T08:47:34.7521974Z ##[group]Setting up auth
+2026-12-29T08:47:34.7532950Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T08:47:34.7797070Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-29T08:47:36.2183018Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T08:47:36.2458065Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-29T08:47:36.6740174Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T08:47:36.7007270Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-29T08:47:37.1292480Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-29T08:47:37.1572519Z ##[endgroup]
+2026-12-29T08:47:37.1573378Z ##[group]Fetching the repository
+2026-12-29T08:47:37.1585996Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +d76a1f1afea74d1493252d0b945a59648e34df2e:refs/remotes/origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:47:38.3936730Z From https://github.com/ashleydavis/ziggy
+2026-12-29T08:47:38.3938394Z  * [new ref]         d76a1f1afea74d1493252d0b945a59648e34df2e -> origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:47:38.3962262Z ##[endgroup]
+2026-12-29T08:47:38.3962897Z ##[group]Determining the checkout info
+2026-12-29T08:47:38.3965893Z ##[endgroup]
+2026-12-29T08:47:38.3975486Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-29T08:47:38.4463511Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-29T08:47:38.4744581Z ##[group]Checking out the ref
+2026-12-29T08:47:38.4745437Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B tmp-root-cause-windows-menu-paste refs/remotes/origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:47:38.8328137Z Switched to a new branch 'tmp-root-cause-windows-menu-paste'
+2026-12-29T08:47:38.8402840Z branch 'tmp-root-cause-windows-menu-paste' set up to track 'origin/tmp-root-cause-windows-menu-paste'.
+2026-12-29T08:47:38.8442861Z ##[endgroup]
+2026-12-29T08:47:38.8844034Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-29T08:47:38.9102994Z d76a1f1afea74d1493252d0b945a59648e34df2e
+2026-12-29T08:47:38.9503414Z ##[group]Run oven-sh/setup-bun@v2
+2026-12-29T08:47:38.9503752Z with:
+2026-12-29T08:47:38.9503952Z   bun-version: 1.3.14
+2026-12-29T08:47:38.9504161Z   no-cache: false
+2026-12-29T08:47:38.9506571Z   token: ***
+2026-12-29T08:47:38.9506759Z ##[endgroup]
+2026-12-29T08:47:39.4102532Z Cache hit for: bun-xETSyylFWPAobx/lMzEMUmGLIN4=
+2026-12-29T08:47:39.7116711Z Received 36521308 of 36521308 (100.0%), 136.6 MBs/sec
+2026-12-29T08:47:39.7119459Z Cache Size: ~35 MB (36521308 B)
+2026-12-29T08:47:39.7213270Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/82f73c6e-ec75-40a4-8bbb-30ff1c561997/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-29T08:47:40.0064643Z Cache restored successfully
+2026-12-29T08:47:40.0090309Z [command]C:\Users\runneradmin\.bun\bin\bun.exe --revision
+2026-12-29T08:47:41.1478199Z 1.3.14+0d9b296af
+2026-12-29T08:47:41.1493534Z Using a cached version of Bun: 1.3.14+0d9b296af
+2026-12-29T08:47:41.1761176Z ##[group]Run bun install
+2026-12-29T08:47:41.1761547Z [36;1mbun install[0m
+2026-12-29T08:47:41.1780239Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:47:41.1780664Z ##[endgroup]
+2026-12-29T08:47:41.3832572Z bun install v1.3.14 (0d9b296a)
+2026-12-29T08:48:07.3958520Z 
+2026-12-29T08:48:07.3959700Z + express@5.3.0
+2026-12-29T08:48:07.3960794Z + ws@8.22.0
+2026-12-29T08:48:07.3961078Z 
+2026-12-29T08:48:07.3961556Z 774 packages installed [26.02s]
+2026-12-29T08:48:07.4265008Z ##[group]Run actions/cache/restore@v4
+2026-12-29T08:48:07.4265392Z with:
+2026-12-29T08:48:07.4265804Z   path: ziggy-build
+.zig-cache
+apps/ziggy-template/.zig-cache
+apps/ziggy-test-app/.zig-cache
+
+2026-12-29T08:48:07.4266378Z   key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:48:07.4266741Z   fail-on-cache-miss: true
+2026-12-29T08:48:07.4266988Z   enableCrossOsArchive: false
+2026-12-29T08:48:07.4267218Z   lookup-only: false
+2026-12-29T08:48:07.4267415Z ##[endgroup]
+2026-12-29T08:48:07.5530369Z (node:4828) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-29T08:48:07.5531091Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-29T08:48:07.7114891Z Cache hit for: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:48:07.7238089Z (node:4828) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-29T08:48:07.9825134Z Received 34233404 of 34233404 (100.0%), 139.5 MBs/sec
+2026-12-29T08:48:07.9827311Z Cache Size: ~33 MB (34233404 B)
+2026-12-29T08:48:07.9901769Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/69a1346a-680e-4b4b-99a7-32f98598df3a/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-29T08:48:08.2954768Z Cache restored successfully
+2026-12-29T08:48:08.3084037Z Cache restored from key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:48:08.3314245Z ##[group]Run $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+2026-12-29T08:48:08.3315158Z [36;1m$key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'[0m
+2026-12-29T08:48:08.3315744Z [36;1m"WEBVIEW2 before: $((Get-ItemProperty $key).pv)"[0m
+2026-12-29T08:48:08.3316299Z [36;1mInvoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile setup.exe[0m
+2026-12-29T08:48:08.3316972Z [36;1m$setup = Start-Process ./setup.exe -ArgumentList '/silent','/install' -Wait -PassThru[0m
+2026-12-29T08:48:08.3317472Z [36;1m"WEBVIEW2 installer exit: $($setup.ExitCode)"[0m
+2026-12-29T08:48:08.3317821Z [36;1m"WEBVIEW2 after: $((Get-ItemProperty $key).pv)"[0m
+2026-12-29T08:48:08.3450495Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-29T08:48:08.3451126Z ##[endgroup]
+2026-12-29T08:48:08.7225332Z WEBVIEW2 before: 131.0.2903.86
+2026-12-29T08:49:16.5344406Z WEBVIEW2 installer exit: 0
+2026-12-29T08:49:16.5366040Z WEBVIEW2 after: 159.0.4402.78
+2026-12-29T08:49:16.5732528Z ##[group]Run export ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/ziggy-build/app"
+2026-12-29T08:49:16.5733235Z [36;1mexport ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/ziggy-build/app"[0m
+2026-12-29T08:49:16.5733652Z [36;1mexport ZIGGY_PER_TEST_TIMEOUT=240[0m
+2026-12-29T08:49:16.5733981Z [36;1mexport EXPERIMENT_FOREGROUND=unchanged[0m
+2026-12-29T08:49:16.5734475Z [36;1mfailures=0[0m
+2026-12-29T08:49:16.5734678Z [36;1mfor run in 1; do[0m
+2026-12-29T08:49:16.5734950Z [36;1m    echo "=== run $run of webview2-updated"[0m
+2026-12-29T08:49:16.5735390Z [36;1m    bash smoke-tests/run.sh windows 13-menu-edit || failures=$((failures + 1))[0m
+2026-12-29T08:49:16.5735792Z [36;1mdone[0m
+2026-12-29T08:49:16.5736076Z [36;1mecho "RESULT webview2-updated: $failures of 1 runs failed"[0m
+2026-12-29T08:49:16.5736430Z [36;1m[ "$failures" -eq 0 ][0m
+2026-12-29T08:49:16.5749296Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:49:16.5749750Z ##[endgroup]
+2026-12-29T08:49:16.6376284Z === run 1 of webview2-updated
+2026-12-29T08:49:17.1339987Z Building the test app for windows...
+2026-12-29T08:49:18.1550511Z --- 13-menu-edit
+2026-12-29T08:49:26.3754879Z VARIANT port 9222 attempt 1: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:27.3925031Z VARIANT port 9222 attempt 2: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:28.3967209Z VARIANT port 9222 attempt 3: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:29.4141392Z VARIANT port 9222 attempt 4: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:30.4303156Z VARIANT port 9222 attempt 5: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:31.4464750Z VARIANT port 9222 attempt 6: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:32.4626556Z VARIANT port 9222 attempt 7: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:33.4694269Z VARIANT port 9222 attempt 8: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:34.4861200Z VARIANT port 9222 attempt 9: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:35.4946304Z VARIANT port 9222 attempt 10: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:36.5081035Z VARIANT port 9222 attempt 11: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:37.5127193Z VARIANT port 9222 attempt 12: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:38.5217691Z VARIANT port 9222 attempt 13: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:39.5394048Z VARIANT port 9222 attempt 14: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:40.5474696Z VARIANT port 9222 attempt 15: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:41.5578199Z VARIANT port 9222 attempt 16: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:42.5663040Z VARIANT port 9222 attempt 17: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:43.5837888Z VARIANT port 9222 attempt 18: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:44.5977106Z VARIANT port 9222 attempt 19: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:45.6146564Z VARIANT port 9222 attempt 20: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:46.6315028Z VARIANT port 9222 attempt 21: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:47.6477634Z VARIANT port 9222 attempt 22: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:48.6647225Z VARIANT port 9222 attempt 23: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:49.6814073Z VARIANT port 9222 attempt 24: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:50.6975680Z VARIANT port 9222 attempt 25: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:51.7088520Z VARIANT port 9222 attempt 26: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:52.7156913Z VARIANT port 9222 attempt 27: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:53.7198810Z VARIANT port 9222 attempt 28: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:54.7309494Z VARIANT port 9222 attempt 29: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:55.7386771Z VARIANT port 9222 attempt 30: Error: Unable to connect. Is the computer able to access the url?
+2026-12-29T08:49:56.7491791Z  8 |         catch (error) {
+2026-12-29T08:49:56.7492815Z  9 |             console.log(`VARIANT port ${port} attempt ${attempt}: ${error}`);
+2026-12-29T08:49:56.7493552Z 10 |             await Bun.sleep(1000);
+2026-12-29T08:49:56.7493983Z 11 |         }
+2026-12-29T08:49:56.7494272Z 12 |     }
+2026-12-29T08:49:56.7494664Z 13 |     throw new Error("the DevTools port never opened");
+2026-12-29T08:49:56.7495180Z                    ^
+2026-12-29T08:49:56.7495578Z error: the DevTools port never opened
+2026-12-29T08:49:56.7523284Z       at readVersion (D:\a\ziggy\ziggy\root-cause\dispatch-variants.ts:13:15)
+2026-12-29T08:49:56.7523803Z 
+2026-12-29T08:49:56.7523948Z Bun v1.3.14 (Windows x64)
+2026-12-29T08:49:56.7555277Z FAILED: SETUP: the variants did not run
+2026-12-29T08:49:57.0376633Z FAILED: 13-menu-edit (exit 1). Its files are in C:/Users/runneradmin/AppData/Local/Temp/ziggy-tests/ziggy-test-app-13-menu-edit-wsWHiu
+2026-12-29T08:49:57.0531449Z --- the end of app.log:
+2026-12-29T08:49:57.1154039Z The state file C:/Users/runneradmin/AppData/Local/Temp/ziggy-tests/ziggy-test-app-13-menu-edit-wsWHiu/state\state.json does not exist yet, so the app starts with an empty state.
+2026-12-29T08:49:57.1155654Z [Frontend] the page sent a ping
+2026-12-29T08:49:57.1156256Z ping received
+2026-12-29T08:49:57.1348064Z --- the end of remote-control-server.log:
+2026-12-29T08:49:57.1503589Z The remote control server is listening: the app on 127.0.0.1:52765, the script on 127.0.0.1:52766.
+2026-12-29T08:49:57.5333639Z Passed 0, failed 1.
+2026-12-29T08:49:57.5334109Z Failed: 13-menu-edit
+2026-12-29T08:49:57.6412410Z RESULT webview2-updated: 1 of 1 runs failed
+2026-12-29T08:49:57.6450509Z ##[error]Process completed with exit code 1.
+2026-12-29T08:49:57.6662533Z Post job cleanup.
+2026-12-29T08:49:57.8475035Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-29T08:49:57.8734034Z git version 2.56.1.windows.2
+2026-12-29T08:49:57.8806013Z Temporarily overriding HOME='D:\a\_temp\ee6b7768-1e94-4c56-a69c-f57f4f070fc0' before making global git config changes
+2026-12-29T08:49:57.8808061Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T08:49:57.8818080Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-29T08:49:57.9222032Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T08:49:57.9610820Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-29T08:49:58.4088048Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T08:49:58.4331068Z http.https://github.com/.extraheader
+2026-12-29T08:49:58.4376362Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-29T08:49:58.4664795Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-29T08:49:58.8955855Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T08:49:58.9229022Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-29T08:49:59.3829910Z Cleaning up orphan processes
+2026-12-29T08:49:59.4403117Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache/restore@v4, actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

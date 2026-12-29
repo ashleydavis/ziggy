@@ -1,0 +1,275 @@
+﻿2026-12-29T08:51:26.0368787Z Current runner version: '2.338.2'
+2026-12-29T08:51:26.0397112Z ##[group]Runner Image Provisioner
+2026-12-29T08:51:26.0397972Z Hosted Compute Agent
+2026-12-29T08:51:26.0398802Z Version: 20261207.648
+2026-12-29T08:51:26.0399545Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-29T08:51:26.0400216Z Build Date: 2026-12-07T12:11:09Z
+2026-12-29T08:51:26.0400945Z Worker ID: {a7d5eeaa-0ee1-454f-acc2-2ffe974102b0}
+2026-12-29T08:51:26.0401635Z Region: northcentralus
+2026-12-29T08:51:26.0402202Z Cloud: Azure
+2026-12-29T08:51:26.0402696Z ##[endgroup]
+2026-12-29T08:51:26.0403967Z ##[group]Operating System
+2026-12-29T08:51:26.0404609Z Microsoft Windows Server 2022
+2026-12-29T08:51:26.0405230Z 10.0.20348
+2026-12-29T08:51:26.0405708Z Datacenter
+2026-12-29T08:51:26.0406215Z ##[endgroup]
+2026-12-29T08:51:26.0406680Z ##[group]Runner Image
+2026-12-29T08:51:26.0407515Z Image: windows-2022
+2026-12-29T08:51:26.0408278Z Version: 20261213.394.1
+2026-12-29T08:51:26.0409828Z Included Software: https://github.com/actions/runner-images/blob/win22/20261213.394/images/windows/Windows2022-Readme.md
+2026-12-29T08:51:26.0411292Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261213.394
+2026-12-29T08:51:26.0412198Z ##[endgroup]
+2026-12-29T08:51:26.0413378Z ##[group]GITHUB_TOKEN Permissions
+2026-12-29T08:51:26.0415543Z Contents: read
+2026-12-29T08:51:26.0416052Z Metadata: read
+2026-12-29T08:51:26.0416551Z Packages: read
+2026-12-29T08:51:26.0417049Z ##[endgroup]
+2026-12-29T08:51:26.0419072Z Secret source: Actions
+2026-12-29T08:51:26.0419924Z Cache mode: write
+2026-12-29T08:51:26.0420604Z Prepare workflow directory
+2026-12-29T08:51:26.0748135Z Prepare all required actions
+2026-12-29T08:51:26.0816587Z Getting action download info
+2026-12-29T08:51:26.4180827Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-29T08:51:26.5798449Z Download action repository 'oven-sh/setup-bun@v2' (SHA:0c5077e51419868618aeaa5fe8019c62421857d6)
+2026-12-29T08:51:26.8706036Z Download action repository 'actions/cache@v4' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-12-29T08:51:27.1190257Z Complete job name: gesture
+2026-12-29T08:51:27.2902521Z ##[group]Run actions/checkout@v4
+2026-12-29T08:51:27.2904299Z with:
+2026-12-29T08:51:27.2904868Z   repository: ashleydavis/ziggy
+2026-12-29T08:51:27.2910090Z   token: ***
+2026-12-29T08:51:27.2910626Z   ssh-strict: true
+2026-12-29T08:51:27.2911138Z   ssh-user: git
+2026-12-29T08:51:27.2911712Z   persist-credentials: true
+2026-12-29T08:51:27.2912302Z   clean: true
+2026-12-29T08:51:27.2912817Z   sparse-checkout-cone-mode: true
+2026-12-29T08:51:27.2913448Z   fetch-depth: 1
+2026-12-29T08:51:27.2913985Z   fetch-tags: false
+2026-12-29T08:51:27.2914555Z   show-progress: true
+2026-12-29T08:51:27.2915150Z   lfs: false
+2026-12-29T08:51:27.2915648Z   submodules: false
+2026-12-29T08:51:27.2916918Z   set-safe-directory: true
+2026-12-29T08:51:27.2917582Z   allow-unsafe-pr-checkout: false
+2026-12-29T08:51:27.2918656Z ##[endgroup]
+2026-12-29T08:51:27.4348873Z Syncing repository: ashleydavis/ziggy
+2026-12-29T08:51:27.4350920Z ##[group]Getting Git version info
+2026-12-29T08:51:27.4351723Z Working directory is 'D:\a\ziggy\ziggy'
+2026-12-29T08:51:27.5191635Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-29T08:51:27.8239721Z git version 2.56.1.windows.2
+2026-12-29T08:51:27.8281682Z ##[endgroup]
+2026-12-29T08:51:27.8300683Z Temporarily overriding HOME='D:\a\_temp\4688fcfa-cf94-48a6-942d-606b9ad57ecf' before making global git config changes
+2026-12-29T08:51:27.8303519Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T08:51:27.8311293Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-29T08:51:27.8901067Z Deleting the contents of 'D:\a\ziggy\ziggy'
+2026-12-29T08:51:27.8913407Z ##[group]Initializing the repository
+2026-12-29T08:51:27.8923889Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\ziggy\ziggy
+2026-12-29T08:51:27.9646399Z Initialized empty Git repository in D:/a/ziggy/ziggy/.git/
+2026-12-29T08:51:27.9686684Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/ashleydavis/ziggy
+2026-12-29T08:51:28.0310356Z ##[endgroup]
+2026-12-29T08:51:28.0312426Z ##[group]Disabling automatic garbage collection
+2026-12-29T08:51:28.0319622Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-29T08:51:28.0618136Z ##[endgroup]
+2026-12-29T08:51:28.0620727Z ##[group]Setting up auth
+2026-12-29T08:51:28.0630838Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T08:51:28.0980891Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-29T08:51:29.4379925Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T08:51:29.4664649Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-29T08:51:29.9126618Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T08:51:29.9411026Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-29T08:51:30.4160584Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-29T08:51:30.4465998Z ##[endgroup]
+2026-12-29T08:51:30.4466937Z ##[group]Fetching the repository
+2026-12-29T08:51:30.4484246Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b6ab36c7eeddb088b054cd3e797b5d0e0e8cc561:refs/remotes/origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:51:31.8296390Z From https://github.com/ashleydavis/ziggy
+2026-12-29T08:51:31.8298270Z  * [new ref]         b6ab36c7eeddb088b054cd3e797b5d0e0e8cc561 -> origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:51:31.8332073Z ##[endgroup]
+2026-12-29T08:51:31.8332922Z ##[group]Determining the checkout info
+2026-12-29T08:51:31.8334028Z ##[endgroup]
+2026-12-29T08:51:31.8344598Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-29T08:51:31.8787935Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-29T08:51:31.9073804Z ##[group]Checking out the ref
+2026-12-29T08:51:31.9083172Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B tmp-root-cause-windows-menu-paste refs/remotes/origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:51:32.2367977Z Switched to a new branch 'tmp-root-cause-windows-menu-paste'
+2026-12-29T08:51:32.2422675Z branch 'tmp-root-cause-windows-menu-paste' set up to track 'origin/tmp-root-cause-windows-menu-paste'.
+2026-12-29T08:51:32.2472478Z ##[endgroup]
+2026-12-29T08:51:32.2886910Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-29T08:51:32.3148888Z b6ab36c7eeddb088b054cd3e797b5d0e0e8cc561
+2026-12-29T08:51:32.3578065Z ##[group]Run oven-sh/setup-bun@v2
+2026-12-29T08:51:32.3578634Z with:
+2026-12-29T08:51:32.3578949Z   bun-version: 1.3.14
+2026-12-29T08:51:32.3579324Z   no-cache: false
+2026-12-29T08:51:32.3581957Z   token: ***
+2026-12-29T08:51:32.3582228Z ##[endgroup]
+2026-12-29T08:51:32.8205489Z Cache hit for: bun-xETSyylFWPAobx/lMzEMUmGLIN4=
+2026-12-29T08:51:33.5500626Z Received 36521308 of 36521308 (100.0%), 57.6 MBs/sec
+2026-12-29T08:51:33.5502884Z Cache Size: ~35 MB (36521308 B)
+2026-12-29T08:51:33.5534322Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/b1a85413-0d3f-4a04-bfcf-bc579a408e11/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-29T08:51:33.8386691Z Cache restored successfully
+2026-12-29T08:51:33.8424523Z [command]C:\Users\runneradmin\.bun\bin\bun.exe --revision
+2026-12-29T08:51:35.3492951Z 1.3.14+0d9b296af
+2026-12-29T08:51:35.3513689Z Using a cached version of Bun: 1.3.14+0d9b296af
+2026-12-29T08:51:35.3793487Z ##[group]Run bun install
+2026-12-29T08:51:35.3793955Z [36;1mbun install[0m
+2026-12-29T08:51:35.3810593Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:51:35.3811049Z ##[endgroup]
+2026-12-29T08:51:35.5705105Z bun install v1.3.14 (0d9b296a)
+2026-12-29T08:52:02.0150079Z 
+2026-12-29T08:52:02.0150888Z + express@5.3.0
+2026-12-29T08:52:02.0152315Z + ws@8.22.0
+2026-12-29T08:52:02.0152643Z 
+2026-12-29T08:52:02.0152812Z 774 packages installed [26.45s]
+2026-12-29T08:52:02.0525714Z ##[group]Run actions/cache/restore@v4
+2026-12-29T08:52:02.0526219Z with:
+2026-12-29T08:52:02.0526728Z   path: ziggy-build
+.zig-cache
+apps/ziggy-template/.zig-cache
+apps/ziggy-test-app/.zig-cache
+
+2026-12-29T08:52:02.0527415Z   key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:52:02.0527838Z   fail-on-cache-miss: true
+2026-12-29T08:52:02.0528171Z   enableCrossOsArchive: false
+2026-12-29T08:52:02.0528480Z   lookup-only: false
+2026-12-29T08:52:02.0528809Z ##[endgroup]
+2026-12-29T08:52:02.1777855Z (node:1620) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-29T08:52:02.1778636Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-29T08:52:02.3836953Z Cache hit for: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:52:02.3945752Z (node:1620) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-29T08:52:03.0424383Z Received 34233404 of 34233404 (100.0%), 65.3 MBs/sec
+2026-12-29T08:52:03.0428848Z Cache Size: ~33 MB (34233404 B)
+2026-12-29T08:52:03.0454366Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/21821255-da62-4606-9056-1b6f052de8ca/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-29T08:52:03.3503700Z Cache restored successfully
+2026-12-29T08:52:03.3633505Z Cache restored from key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:52:03.3884050Z ##[group]Run export ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/ziggy-build/app"
+2026-12-29T08:52:03.3884826Z [36;1mexport ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/ziggy-build/app"[0m
+2026-12-29T08:52:03.3885358Z [36;1mbash smoke-tests/run.sh windows 90-paste-variants[0m
+2026-12-29T08:52:03.3896003Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:52:03.3896480Z ##[endgroup]
+2026-12-29T08:52:03.9209518Z Building the test app for windows...
+2026-12-29T08:52:05.3597675Z --- 90-paste-variants
+2026-12-29T08:52:21.1429221Z VARIANT browser Edg/131.0.2903.86
+2026-12-29T08:52:30.0470847Z VARIANT cycle 1 keyDown-with-no-gesture-before: NOTHING hasFocus=true active=TEXTAREA visible=visible values=["","","","","",""] reply={}
+2026-12-29T08:52:30.0471841Z VARIANT     6ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:30.0473025Z VARIANT     6ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:30.0473842Z VARIANT     7ms paste/capture target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:30.0474620Z VARIANT     8ms paste/bubble target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:30.0475455Z VARIANT     9ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:30.0476705Z VARIANT     9ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:30.0477593Z VARIANT     9ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:52:30.0478442Z VARIANT     9ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:52:38.9362846Z VARIANT cycle 1 rawKeyDown-with-no-gesture-before: PASTED hasFocus=true active=TEXTAREA visible=visible values=["from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard"] reply={}
+2026-12-29T08:52:38.9364688Z VARIANT     1ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:38.9365989Z VARIANT     1ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:38.9367210Z VARIANT     2ms paste/capture target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:52:38.9369033Z VARIANT     2ms paste/bubble target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:52:38.9371742Z VARIANT     3ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:52:38.9373124Z VARIANT     3ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:52:38.9375144Z VARIANT     5ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:52:38.9377269Z VARIANT     5ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:52:40.8123306Z VARIANT cycle 1 keyDown-2s-after-the-rawKeyDown: PASTED hasFocus=true active=TEXTAREA visible=visible values=["from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard"] reply={}
+2026-12-29T08:52:40.8127768Z VARIANT     1ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:40.8128670Z VARIANT     1ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:40.8129521Z VARIANT     2ms paste/capture target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:52:40.8130374Z VARIANT     2ms paste/bubble target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:52:40.8131320Z VARIANT     3ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:52:40.8132298Z VARIANT     3ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:52:40.8133352Z VARIANT     3ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:52:40.8134355Z VARIANT     3ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:52:49.7018972Z VARIANT cycle 1 keyDown-over-7s-after-the-rawKeyDown: NOTHING hasFocus=true active=TEXTAREA visible=visible values=["","","","","",""] reply={}
+2026-12-29T08:52:49.7020127Z VARIANT     2ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:49.7021385Z VARIANT     2ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:49.7022235Z VARIANT     2ms paste/capture target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:49.7023013Z VARIANT     3ms paste/bubble target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:49.7023862Z VARIANT     4ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:49.7024750Z VARIANT     4ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:49.7025655Z VARIANT     4ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:52:49.7026510Z VARIANT     4ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:52:58.5815086Z VARIANT cycle 2 keyDown-with-no-gesture-before: NOTHING hasFocus=true active=TEXTAREA visible=visible values=["","","","","",""] reply={}
+2026-12-29T08:52:58.5816063Z VARIANT     1ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:58.5816965Z VARIANT     1ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:52:58.5817763Z VARIANT     2ms paste/capture target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:58.5818502Z VARIANT     2ms paste/bubble target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:58.5819326Z VARIANT     3ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:58.5820367Z VARIANT     3ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:52:58.5821231Z VARIANT     3ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:52:58.5823318Z VARIANT     3ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:53:07.4521941Z VARIANT cycle 2 rawKeyDown-with-no-gesture-before: PASTED hasFocus=true active=TEXTAREA visible=visible values=["from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard"] reply={}
+2026-12-29T08:53:07.4524799Z VARIANT     1ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:07.4526611Z VARIANT     1ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:07.4527992Z VARIANT     2ms paste/capture target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:07.4529691Z VARIANT     2ms paste/bubble target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:07.4531885Z VARIANT     3ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:07.4532920Z VARIANT     3ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:07.4533983Z VARIANT     4ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:53:07.4537607Z VARIANT     4ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:53:09.3261950Z VARIANT cycle 2 keyDown-2s-after-the-rawKeyDown: PASTED hasFocus=true active=TEXTAREA visible=visible values=["from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard"] reply={}
+2026-12-29T08:53:09.3263434Z VARIANT     2ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:09.3264268Z VARIANT     2ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:09.3265144Z VARIANT     3ms paste/capture target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:09.3265996Z VARIANT     3ms paste/bubble target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:09.3266988Z VARIANT     4ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:09.3267986Z VARIANT     4ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:09.3269032Z VARIANT     4ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:53:09.3270080Z VARIANT     5ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:53:18.2026343Z VARIANT cycle 2 keyDown-over-7s-after-the-rawKeyDown: NOTHING hasFocus=true active=TEXTAREA visible=visible values=["","","","","",""] reply={}
+2026-12-29T08:53:18.2027358Z VARIANT     2ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:18.2028278Z VARIANT     2ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:18.2029081Z VARIANT     2ms paste/capture target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:18.2030201Z VARIANT     3ms paste/bubble target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:18.2031011Z VARIANT     4ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:18.2031923Z VARIANT     4ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:18.2032771Z VARIANT     4ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:53:18.2033655Z VARIANT     4ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:53:27.0769405Z VARIANT cycle 3 keyDown-with-no-gesture-before: NOTHING hasFocus=true active=TEXTAREA visible=visible values=["","","","","",""] reply={}
+2026-12-29T08:53:27.0771601Z VARIANT     1ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:27.0772500Z VARIANT     1ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:27.0773316Z VARIANT     2ms paste/capture target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:27.0774034Z VARIANT     2ms paste/bubble target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:27.0774886Z VARIANT     3ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:27.0776100Z VARIANT     3ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:27.0776984Z VARIANT     3ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:53:27.0777829Z VARIANT     3ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:53:35.9674142Z VARIANT cycle 3 rawKeyDown-with-no-gesture-before: PASTED hasFocus=true active=TEXTAREA visible=visible values=["from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard"] reply={}
+2026-12-29T08:53:35.9678386Z VARIANT     1ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:35.9679686Z VARIANT     1ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:35.9681666Z VARIANT     2ms paste/capture target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:35.9683496Z VARIANT     2ms paste/bubble target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:35.9685226Z VARIANT     3ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:35.9686701Z VARIANT     3ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:35.9688831Z VARIANT     4ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:53:35.9690154Z VARIANT     4ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:53:37.8425611Z VARIANT cycle 3 keyDown-2s-after-the-rawKeyDown: PASTED hasFocus=true active=TEXTAREA visible=visible values=["from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard","from the clipboard"] reply={}
+2026-12-29T08:53:37.8427298Z VARIANT     1ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:37.8428127Z VARIANT     1ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:37.8428970Z VARIANT     1ms paste/capture target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:37.8429794Z VARIANT     2ms paste/bubble target=TEXTAREA#notes type= key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:37.8430743Z VARIANT     3ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:37.8431680Z VARIANT     3ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[] userActivation=true
+2026-12-29T08:53:37.8432734Z VARIANT     3ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:53:37.8433750Z VARIANT     3ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=from the clipboard prevented=false value=[from the clipboard] userActivation=true
+2026-12-29T08:53:46.7226844Z VARIANT cycle 3 keyDown-over-7s-after-the-rawKeyDown: NOTHING hasFocus=true active=TEXTAREA visible=visible values=["","","","","",""] reply={}
+2026-12-29T08:53:46.7229825Z VARIANT     2ms keydown/capture target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:46.7237410Z VARIANT     2ms keydown/bubble target=TEXTAREA#notes type= key= data=undefined prevented=false value=[] userActivation=true
+2026-12-29T08:53:46.7239633Z VARIANT     3ms paste/capture target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:46.7240877Z VARIANT     3ms paste/bubble target=TEXTAREA#notes type= key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:46.7242201Z VARIANT     4ms beforeinput/capture target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:46.7243612Z VARIANT     4ms beforeinput/bubble target=TEXTAREA#notes type=insertFromPaste key= data= prevented=false value=[] userActivation=true
+2026-12-29T08:53:46.7245506Z VARIANT     4ms input/capture target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:53:46.7246562Z VARIANT     4ms input/bubble target=TEXTAREA#notes type=insertFromPaste key= data=null prevented=false value=[] userActivation=true
+2026-12-29T08:53:47.0352690Z PASSED: 90-paste-variants
+2026-12-29T08:53:47.0692488Z Passed 1, failed 0.
+2026-12-29T08:53:47.2247533Z Post job cleanup.
+2026-12-29T08:53:47.4311346Z Post job cleanup.
+2026-12-29T08:53:47.6225423Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-29T08:53:47.6498160Z git version 2.56.1.windows.2
+2026-12-29T08:53:47.6560628Z Temporarily overriding HOME='D:\a\_temp\03e05192-a3c2-44e7-a2dd-6c8ad96b363e' before making global git config changes
+2026-12-29T08:53:47.6561421Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T08:53:47.6571529Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-29T08:53:47.6875259Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T08:53:47.7175911Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-29T08:53:48.1858456Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T08:53:48.2117779Z http.https://github.com/.extraheader
+2026-12-29T08:53:48.2159738Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-29T08:53:48.2453849Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-29T08:53:48.7141187Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T08:53:48.7433899Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-29T08:53:49.2330470Z Cleaning up orphan processes
+2026-12-29T08:53:49.2909421Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache/restore@v4, actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

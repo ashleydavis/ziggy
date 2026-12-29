@@ -1,0 +1,474 @@
+﻿2026-12-09T21:02:12.8161445Z Current runner version: '2.338.2'
+2026-12-09T21:02:12.8411504Z ##[group]Runner Image Provisioner
+2026-12-09T21:02:12.8412429Z Hosted Compute Agent
+2026-12-09T21:02:12.8413074Z Version: 20261111.635
+2026-12-09T21:02:12.8413805Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-09T21:02:12.8414608Z Build Date: 2026-11-11T01:49:01Z
+2026-12-09T21:02:12.8415568Z Worker ID: {1b32f291-f0bb-48bf-b0b1-bd8f406a2953}
+2026-12-09T21:02:12.8416374Z Region: northcentralus
+2026-12-09T21:02:12.8416923Z Cloud: Azure
+2026-12-09T21:02:12.8417424Z ##[endgroup]
+2026-12-09T21:02:12.8418857Z ##[group]Operating System
+2026-12-09T21:02:12.8419543Z Microsoft Windows Server 2025
+2026-12-09T21:02:12.8420171Z 10.0.26100
+2026-12-09T21:02:12.8420637Z Datacenter
+2026-12-09T21:02:12.8421407Z ##[endgroup]
+2026-12-09T21:02:12.8421952Z ##[group]Runner Image
+2026-12-09T21:02:12.8422619Z Image: windows-2025-vs2026
+2026-12-09T21:02:12.8423230Z Version: 20261129.326.1
+2026-12-09T21:02:12.8424773Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261129.326/images/windows/Windows2025-VS2026-Readme.md
+2026-12-09T21:02:12.8426394Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261129.326
+2026-12-09T21:02:12.8427401Z ##[endgroup]
+2026-12-09T21:02:12.8428539Z ##[group]GITHUB_TOKEN Permissions
+2026-12-09T21:02:12.8430468Z Contents: read
+2026-12-09T21:02:12.8431064Z Metadata: read
+2026-12-09T21:02:12.8431579Z Packages: read
+2026-12-09T21:02:12.8432107Z ##[endgroup]
+2026-12-09T21:02:12.8434270Z Secret source: Actions
+2026-12-09T21:02:12.8435260Z Cache mode: write
+2026-12-09T21:02:12.8436304Z Prepare workflow directory
+2026-12-09T21:02:12.9403798Z Prepare all required actions
+2026-12-09T21:02:12.9479552Z Getting action download info
+2026-12-09T21:02:13.2895223Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-09T21:02:13.4701256Z Download action repository 'oven-sh/setup-bun@v2' (SHA:0c5077e51419868618aeaa5fe8019c62421857d6)
+2026-12-09T21:02:13.7990526Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-12-09T21:02:14.0551085Z Download action repository 'jdx/mise-action@v2' (SHA:c37c93293d6b742fc901e1406b8f764f6fb19dac)
+2026-12-09T21:02:14.3861919Z Download action repository 'actions/cache@v4' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-12-09T21:02:14.8100080Z Complete job name: smoke-tests-windows
+2026-12-09T21:02:14.9793057Z ##[group]Run actions/checkout@v4
+2026-12-09T21:02:14.9794470Z with:
+2026-12-09T21:02:14.9795254Z   repository: ashleydavis/ziggy
+2026-12-09T21:02:14.9802708Z   token: ***
+2026-12-09T21:02:14.9803676Z   ssh-strict: true
+2026-12-09T21:02:14.9804677Z   ssh-user: git
+2026-12-09T21:02:14.9805470Z   persist-credentials: true
+2026-12-09T21:02:14.9806323Z   clean: true
+2026-12-09T21:02:14.9807119Z   sparse-checkout-cone-mode: true
+2026-12-09T21:02:14.9808112Z   fetch-depth: 1
+2026-12-09T21:02:14.9808893Z   fetch-tags: false
+2026-12-09T21:02:14.9809705Z   show-progress: true
+2026-12-09T21:02:14.9810478Z   lfs: false
+2026-12-09T21:02:14.9811212Z   submodules: false
+2026-12-09T21:02:14.9812003Z   set-safe-directory: true
+2026-12-09T21:02:14.9812901Z   allow-unsafe-pr-checkout: false
+2026-12-09T21:02:14.9814087Z env:
+2026-12-09T21:02:14.9814805Z   BUN_VERSION: 1.3.14
+2026-12-09T21:02:14.9815603Z   NODE_VERSION: 24.15.0
+2026-12-09T21:02:14.9816396Z ##[endgroup]
+2026-12-09T21:02:15.1379674Z Syncing repository: ashleydavis/ziggy
+2026-12-09T21:02:15.1382212Z ##[group]Getting Git version info
+2026-12-09T21:02:15.1383265Z Working directory is 'D:\a\ziggy\ziggy'
+2026-12-09T21:02:15.2380849Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T21:02:15.8617645Z git version 2.56.1.windows.1
+2026-12-09T21:02:15.8681059Z ##[endgroup]
+2026-12-09T21:02:15.8704440Z Temporarily overriding HOME='D:\a\_temp\f74c7d3e-e0fc-4575-96ee-b9fdc6d6509f' before making global git config changes
+2026-12-09T21:02:15.8708699Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T21:02:15.8718125Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-09T21:02:15.9887567Z Deleting the contents of 'D:\a\ziggy\ziggy'
+2026-12-09T21:02:15.9895228Z ##[group]Initializing the repository
+2026-12-09T21:02:15.9905962Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\ziggy\ziggy
+2026-12-09T21:02:16.2709030Z Initialized empty Git repository in D:/a/ziggy/ziggy/.git/
+2026-12-09T21:02:16.2768975Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/ashleydavis/ziggy
+2026-12-09T21:02:16.3666370Z ##[endgroup]
+2026-12-09T21:02:16.3668386Z ##[group]Disabling automatic garbage collection
+2026-12-09T21:02:16.3675102Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-09T21:02:16.4084094Z ##[endgroup]
+2026-12-09T21:02:16.4086074Z ##[group]Setting up auth
+2026-12-09T21:02:16.4098304Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T21:02:16.4540305Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T21:02:18.4583313Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T21:02:18.4995355Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T21:02:19.0884497Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T21:02:19.1336956Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T21:02:19.7368411Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-09T21:02:19.7792323Z ##[endgroup]
+2026-12-09T21:02:19.7792972Z ##[group]Fetching the repository
+2026-12-09T21:02:19.7808211Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +fabad27572829ccc7357598765dfa8e361ca61bf:refs/remotes/origin/main
+2026-12-09T21:02:21.1701423Z From https://github.com/ashleydavis/ziggy
+2026-12-09T21:02:21.1702230Z  * [new ref]         fabad27572829ccc7357598765dfa8e361ca61bf -> origin/main
+2026-12-09T21:02:21.1748510Z ##[endgroup]
+2026-12-09T21:02:21.1749178Z ##[group]Determining the checkout info
+2026-12-09T21:02:21.1752633Z ##[endgroup]
+2026-12-09T21:02:21.1767376Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-09T21:02:21.2360277Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-09T21:02:21.2809435Z ##[group]Checking out the ref
+2026-12-09T21:02:21.2822698Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B main refs/remotes/origin/main
+2026-12-09T21:02:21.7228774Z Switched to a new branch 'main'
+2026-12-09T21:02:21.7253694Z branch 'main' set up to track 'origin/main'.
+2026-12-09T21:02:21.7793646Z ##[endgroup]
+2026-12-09T21:02:21.7801482Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-09T21:02:21.8156467Z fabad27572829ccc7357598765dfa8e361ca61bf
+2026-12-09T21:02:21.8666738Z ##[group]Run oven-sh/setup-bun@v2
+2026-12-09T21:02:21.8667099Z with:
+2026-12-09T21:02:21.8667292Z   bun-version: 1.3.14
+2026-12-09T21:02:21.8667520Z   no-cache: false
+2026-12-09T21:02:21.8669993Z   token: ***
+2026-12-09T21:02:21.8670183Z env:
+2026-12-09T21:02:21.8670359Z   BUN_VERSION: 1.3.14
+2026-12-09T21:02:21.8670600Z   NODE_VERSION: 24.15.0
+2026-12-09T21:02:21.8671687Z ##[endgroup]
+2026-12-09T21:02:22.4025291Z Cache hit for: bun-xETSyylFWPAobx/lMzEMUmGLIN4=
+2026-12-09T21:02:22.9696931Z Received 36521310 of 36521310 (100.0%), 81.6 MBs/sec
+2026-12-09T21:02:22.9699168Z Cache Size: ~35 MB (36521310 B)
+2026-12-09T21:02:22.9769176Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/76c0ecfd-52b0-4665-9a94-6618e9fcd3fc/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-09T21:02:23.3040558Z Cache restored successfully
+2026-12-09T21:02:23.3071392Z [command]C:\Users\runneradmin\.bun\bin\bun.exe --revision
+2026-12-09T21:02:24.3012994Z 1.3.14+0d9b296af
+2026-12-09T21:02:24.3038757Z Using a cached version of Bun: 1.3.14+0d9b296af
+2026-12-09T21:02:24.3426632Z ##[group]Run actions/setup-node@v4
+2026-12-09T21:02:24.3426974Z with:
+2026-12-09T21:02:24.3427170Z   node-version: 24.15.0
+2026-12-09T21:02:24.3427405Z   always-auth: false
+2026-12-09T21:02:24.3427611Z   check-latest: false
+2026-12-09T21:02:24.3430079Z   token: ***
+2026-12-09T21:02:24.3430288Z env:
+2026-12-09T21:02:24.3430459Z   BUN_VERSION: 1.3.14
+2026-12-09T21:02:24.3430667Z   NODE_VERSION: 24.15.0
+2026-12-09T21:02:24.3430874Z ##[endgroup]
+2026-12-09T21:02:24.5108341Z Attempting to download 24.15.0...
+2026-12-09T21:02:24.5286679Z (node:3172) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-09T21:02:24.5287677Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-09T21:02:25.2051588Z Acquiring 24.15.0 - x64 from https://github.com/actions/node-versions/releases/download/24.15.0-24511264946/node-24.15.0-win32-x64.7z
+2026-12-09T21:02:25.5918600Z Extracting ...
+2026-12-09T21:02:27.8170970Z Adding to the cache ...
+2026-12-09T21:02:31.5835929Z ##[group]Environment details
+2026-12-09T21:02:32.9107937Z node: v24.15.0
+2026-12-09T21:02:32.9108313Z npm: 11.12.1
+2026-12-09T21:02:32.9108531Z yarn: 1.22.22
+2026-12-09T21:02:32.9109199Z ##[endgroup]
+2026-12-09T21:02:32.9481920Z ##[group]Run jdx/mise-action@v2
+2026-12-09T21:02:32.9482248Z with:
+2026-12-09T21:02:32.9482442Z   install_args: zig jq
+2026-12-09T21:02:32.9482658Z   install: true
+2026-12-09T21:02:32.9482839Z   cache: true
+2026-12-09T21:02:32.9483020Z   cache_save: true
+2026-12-09T21:02:32.9483217Z   cache_key_prefix: mise-v0
+2026-12-09T21:02:32.9483453Z   experimental: false
+2026-12-09T21:02:32.9483666Z   log_level: info
+2026-12-09T21:02:32.9483854Z   reshim: false
+2026-12-09T21:02:32.9487109Z   github_token: ***
+2026-12-09T21:02:32.9487342Z   fetch_from_github: true
+2026-12-09T21:02:32.9487556Z env:
+2026-12-09T21:02:32.9487726Z   BUN_VERSION: 1.3.14
+2026-12-09T21:02:32.9487933Z   NODE_VERSION: 24.15.0
+2026-12-09T21:02:32.9488143Z ##[endgroup]
+2026-12-09T21:02:33.0999300Z ##[group]Restoring mise cache
+2026-12-09T21:02:33.9239320Z Cache hit for: mise-v0-windows-x64-96dd6fb012656a3042cc1c93dfb6d852a2d8909a03d9e09534894fa6bb7139f6-3bf4a0d67d88dc5aa5be7ff0ac03c5258bf51c307989c5c5477fdc7134d93fb1
+2026-12-09T21:02:35.0594992Z Received 134217728 of 172532692 (77.8%), 126.1 MBs/sec
+2026-12-09T21:02:35.2605016Z Received 172532692 of 172532692 (100.0%), 135.3 MBs/sec
+2026-12-09T21:02:35.2608603Z Cache Size: ~165 MB (172532692 B)
+2026-12-09T21:02:35.2651227Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/2ec14475-54fe-4526-bc28-78b4baa73ced/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-09T21:02:57.6901367Z Cache restored successfully
+2026-12-09T21:02:57.7012226Z mise cache restored from key: mise-v0-windows-x64-96dd6fb012656a3042cc1c93dfb6d852a2d8909a03d9e09534894fa6bb7139f6-3bf4a0d67d88dc5aa5be7ff0ac03c5258bf51c307989c5c5477fdc7134d93fb1
+2026-12-09T21:02:57.7021560Z ##[group]Setting env vars
+2026-12-09T21:02:57.7022977Z Setting MISE_LOG_LEVEL=info
+2026-12-09T21:02:57.7030005Z Setting GITHUB_TOKEN=***
+2026-12-09T21:02:57.7030903Z Setting MISE_TRUSTED_CONFIG_PATHS=D:\a\ziggy\ziggy
+2026-12-09T21:02:57.7037234Z Setting MISE_YES=1
+2026-12-09T21:02:57.7041472Z Adding C:\Users\runneradmin\AppData\Local\mise\shims to PATH
+2026-12-09T21:02:57.7046261Z ##[group]Running mise --version
+2026-12-09T21:02:57.7908755Z [command]C:\Users\runneradmin\AppData\Local\mise\bin\mise.exe --version
+2026-12-09T21:02:57.9719766Z 2026.12.4 windows-x64 (2026-12-06)
+2026-12-09T21:02:57.9801298Z ##[endgroup]
+2026-12-09T21:02:57.9802416Z ##[group]Running mise install zig jq
+2026-12-09T21:02:58.0614544Z [command]C:\Users\runneradmin\AppData\Local\mise\bin\mise.exe install zig jq
+2026-12-09T21:02:58.0976358Z [2mmise[0m [2mby @jdx[0m – installing 2 tools
+2026-12-09T21:02:58.3159730Z [2mmise[0m [38;5;11m⇢[0m [34mzig[0m@0.16.0  216ms · already installed
+2026-12-09T21:02:58.3922459Z [2mmise[0m [38;5;11m⇢[0m [34mjq[0m@1.7.1    292ms · already installed
+2026-12-09T21:02:58.3929420Z [2mmise[0m [36m████████████████[0m[31m[0m[2m[0m 2/2 · installed 0 tools · 2 already installed in 295ms
+2026-12-09T21:02:58.7887826Z [33mmise[0m [33mWARN[0m  mise-shim.exe not found next to C:\Users\runneradmin\AppData\Local\mise\bin\mise.exe or on PATH, falling back to "file" shim mode
+2026-12-09T21:02:58.8151383Z ##[endgroup]
+2026-12-09T21:02:58.8151994Z ##[group]Running mise ls
+2026-12-09T21:02:58.8946046Z [command]C:\Users\runneradmin\AppData\Local\mise\bin\mise.exe ls
+2026-12-09T21:02:58.9292648Z bun                              1.3.14 (missing)   D:\a\ziggy\ziggy\mise.toml  1.3.14
+2026-12-09T21:02:58.9293983Z github:ashleydavis/what-changed  0.0.6 (missing)    D:\a\ziggy\ziggy\mise.toml  0.0.6
+2026-12-09T21:02:58.9295195Z jq                               1.7.1              D:\a\ziggy\ziggy\mise.toml  1.7.1
+2026-12-09T21:02:58.9296364Z node                             24.15.0 (missing)  D:\a\ziggy\ziggy\mise.toml  24.15.0
+2026-12-09T21:02:58.9297402Z zig                              0.16.0             D:\a\ziggy\ziggy\mise.toml  0.16.0
+2026-12-09T21:02:58.9347781Z ##[endgroup]
+2026-12-09T21:02:59.0686437Z ##[group]Run actions/cache@v4
+2026-12-09T21:02:59.0686783Z with:
+2026-12-09T21:02:59.0686989Z   path: ~/.bun/install/cache
+2026-12-09T21:02:59.0687407Z   key: Windows-bun-d80712f53509543a9fc80133634b53ffb3e996d19e60eecf6425c8ef2385c7bc
+2026-12-09T21:02:59.0687873Z   restore-keys: Windows-bun-
+
+2026-12-09T21:02:59.0688129Z   enableCrossOsArchive: false
+2026-12-09T21:02:59.0688379Z   fail-on-cache-miss: false
+2026-12-09T21:02:59.0688609Z   lookup-only: false
+2026-12-09T21:02:59.0688813Z   save-always: false
+2026-12-09T21:02:59.0689013Z env:
+2026-12-09T21:02:59.0689186Z   BUN_VERSION: 1.3.14
+2026-12-09T21:02:59.0689398Z   NODE_VERSION: 24.15.0
+2026-12-09T21:02:59.0689605Z   MISE_LOG_LEVEL: info
+2026-12-09T21:02:59.0692084Z   GITHUB_TOKEN: ***
+2026-12-09T21:02:59.0692339Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-09T21:02:59.0692627Z   MISE_YES: 1
+2026-12-09T21:02:59.0692824Z ##[endgroup]
+2026-12-09T21:02:59.2110894Z (node:6412) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-09T21:02:59.2111727Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-09T21:02:59.4680348Z Cache hit for: Windows-bun-d80712f53509543a9fc80133634b53ffb3e996d19e60eecf6425c8ef2385c7bc
+2026-12-09T21:02:59.4799870Z (node:6412) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-09T21:02:59.9723664Z Received 20314498 of 20314498 (100.0%), 51.3 MBs/sec
+2026-12-09T21:02:59.9724846Z Cache Size: ~19 MB (20314498 B)
+2026-12-09T21:02:59.9752920Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/1a7e7b79-c44d-4943-884d-f7977644b32d/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-09T21:03:14.6945798Z Cache restored successfully
+2026-12-09T21:03:14.7082757Z Cache restored from key: Windows-bun-d80712f53509543a9fc80133634b53ffb3e996d19e60eecf6425c8ef2385c7bc
+2026-12-09T21:03:14.7442686Z Prepare all required actions
+2026-12-09T21:03:14.7506592Z ##[group]Run ./.github/actions/retry-install
+2026-12-09T21:03:14.7506886Z with:
+2026-12-09T21:03:14.7507071Z   run: bun install
+2026-12-09T21:03:14.7507275Z   attempts: 3
+2026-12-09T21:03:14.7507463Z   delay-seconds: 15
+2026-12-09T21:03:14.7507662Z env:
+2026-12-09T21:03:14.7507834Z   BUN_VERSION: 1.3.14
+2026-12-09T21:03:14.7508045Z   NODE_VERSION: 24.15.0
+2026-12-09T21:03:14.7508251Z   MISE_LOG_LEVEL: info
+2026-12-09T21:03:14.7510726Z   GITHUB_TOKEN: ***
+2026-12-09T21:03:14.7510978Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-09T21:03:14.7511252Z   MISE_YES: 1
+2026-12-09T21:03:14.7511439Z ##[endgroup]
+2026-12-09T21:03:14.7572358Z ##[start-action display=Run set -uo pipefail;id=__self.__run]
+2026-12-09T21:03:14.7733624Z ##[group]Run set -uo pipefail
+2026-12-09T21:03:14.7733994Z [36;1mset -uo pipefail[0m
+2026-12-09T21:03:14.7734238Z [36;1m[0m
+2026-12-09T21:03:14.7734429Z [36;1m#[0m
+2026-12-09T21:03:14.7734903Z [36;1m# Prints the verify entries that are not satisfied, each preceded by a space. Empty when they[0m
+2026-12-09T21:03:14.7735586Z [36;1m# all resolve. Word splitting on the input is intended: it is a space-separated list. An entry[0m
+2026-12-09T21:03:14.7736474Z [36;1m# holding "|"-separated alternatives is satisfied by any one of them.[0m
+2026-12-09T21:03:14.7736856Z [36;1m#[0m
+2026-12-09T21:03:14.7737062Z [36;1mmissing_tools() {[0m
+2026-12-09T21:03:14.7737308Z [36;1m    local missing=""[0m
+2026-12-09T21:03:14.7737551Z [36;1m    local entry[0m
+2026-12-09T21:03:14.7737787Z [36;1m    local alternative[0m
+2026-12-09T21:03:14.7738034Z [36;1m    local found[0m
+2026-12-09T21:03:14.7738298Z [36;1m    for entry in $RETRY_INSTALL_VERIFY; do[0m
+2026-12-09T21:03:14.7738594Z [36;1m        found=""[0m
+2026-12-09T21:03:14.7738862Z [36;1m        for alternative in ${entry//|/ }; do[0m
+2026-12-09T21:03:14.7739316Z [36;1m            if command -v "$alternative" >/dev/null 2>&1; then[0m
+2026-12-09T21:03:14.7739694Z [36;1m                found="yes"[0m
+2026-12-09T21:03:14.7740169Z [36;1m                break[0m
+2026-12-09T21:03:14.7740420Z [36;1m            fi[0m
+2026-12-09T21:03:14.7740638Z [36;1m        done[0m
+2026-12-09T21:03:14.7740867Z [36;1m        if [ -z "$found" ]; then[0m
+2026-12-09T21:03:14.7741170Z [36;1m            missing="$missing $entry"[0m
+2026-12-09T21:03:14.7741445Z [36;1m        fi[0m
+2026-12-09T21:03:14.7741652Z [36;1m    done[0m
+2026-12-09T21:03:14.7741855Z [36;1m    echo "$missing"[0m
+2026-12-09T21:03:14.7742096Z [36;1m}[0m
+2026-12-09T21:03:14.7742278Z [36;1m[0m
+2026-12-09T21:03:14.7742476Z [36;1minstallStatus=0[0m
+2026-12-09T21:03:14.7742702Z [36;1mmissing=""[0m
+2026-12-09T21:03:14.7742912Z [36;1mattempt=1[0m
+2026-12-09T21:03:14.7743133Z [36;1m[0m
+2026-12-09T21:03:14.7743400Z [36;1mwhile [ "$attempt" -le "$RETRY_INSTALL_ATTEMPTS" ]; do[0m
+2026-12-09T21:03:14.7743746Z [36;1m    installStatus=0[0m
+2026-12-09T21:03:14.7744058Z [36;1m    bash -c "$RETRY_INSTALL_RUN" || installStatus=$?[0m
+2026-12-09T21:03:14.7744391Z [36;1m    missing="$(missing_tools)"[0m
+2026-12-09T21:03:14.7744649Z [36;1m[0m
+2026-12-09T21:03:14.7744902Z [36;1m    if [ "$installStatus" -eq 0 ] && [ -z "$missing" ]; then[0m
+2026-12-09T21:03:14.7745240Z [36;1m        exit 0[0m
+2026-12-09T21:03:14.7745451Z [36;1m    fi[0m
+2026-12-09T21:03:14.7745648Z [36;1m[0m
+2026-12-09T21:03:14.7745861Z [36;1m    if [ "$installStatus" -ne 0 ]; then[0m
+2026-12-09T21:03:14.7746292Z [36;1m        echo "Attempt $attempt of $RETRY_INSTALL_ATTEMPTS exited $installStatus."[0m
+2026-12-09T21:03:14.7746685Z [36;1m    fi[0m
+2026-12-09T21:03:14.7746899Z [36;1m    if [ -n "$missing" ]; then[0m
+2026-12-09T21:03:14.7747391Z [36;1m        echo "Attempt $attempt of $RETRY_INSTALL_ATTEMPTS reported success but left these missing:$missing"[0m
+2026-12-09T21:03:14.7747870Z [36;1m    fi[0m
+2026-12-09T21:03:14.7748061Z [36;1m[0m
+2026-12-09T21:03:14.7750702Z [36;1m    if [ "$attempt" -eq "$RETRY_INSTALL_ATTEMPTS" ]; then[0m
+2026-12-09T21:03:14.7751118Z [36;1m        break[0m
+2026-12-09T21:03:14.7751342Z [36;1m    fi[0m
+2026-12-09T21:03:14.7751540Z [36;1m[0m
+2026-12-09T21:03:14.7751769Z [36;1m    delay=$((RETRY_INSTALL_DELAY * attempt))[0m
+2026-12-09T21:03:14.7752120Z [36;1m    echo "Waiting ${delay}s before retrying."[0m
+2026-12-09T21:03:14.7752420Z [36;1m    sleep "$delay"[0m
+2026-12-09T21:03:14.7752673Z [36;1m    attempt=$((attempt + 1))[0m
+2026-12-09T21:03:14.7752937Z [36;1mdone[0m
+2026-12-09T21:03:14.7753135Z [36;1m[0m
+2026-12-09T21:03:14.7753328Z [36;1mif [ -n "$missing" ]; then[0m
+2026-12-09T21:03:14.7753794Z [36;1m    echo "::error::Install failed after $RETRY_INSTALL_ATTEMPTS attempts; still missing:$missing"[0m
+2026-12-09T21:03:14.7754245Z [36;1melse[0m
+2026-12-09T21:03:14.7754666Z [36;1m    echo "::error::Install failed after $RETRY_INSTALL_ATTEMPTS attempts (last exit $installStatus)."[0m
+2026-12-09T21:03:14.7755143Z [36;1mfi[0m
+2026-12-09T21:03:14.7755327Z [36;1mexit 1[0m
+2026-12-09T21:03:14.7777140Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-09T21:03:14.7777572Z env:
+2026-12-09T21:03:14.7777766Z   BUN_VERSION: 1.3.14
+2026-12-09T21:03:14.7778000Z   NODE_VERSION: 24.15.0
+2026-12-09T21:03:14.7778222Z   MISE_LOG_LEVEL: info
+2026-12-09T21:03:14.7780993Z   GITHUB_TOKEN: ***
+2026-12-09T21:03:14.7781272Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-09T21:03:14.7781563Z   MISE_YES: 1
+2026-12-09T21:03:14.7781776Z   RETRY_INSTALL_RUN: bun install
+2026-12-09T21:03:14.7782029Z   RETRY_INSTALL_VERIFY: 
+2026-12-09T21:03:14.7782274Z   RETRY_INSTALL_ATTEMPTS: 3
+2026-12-09T21:03:14.7782508Z   RETRY_INSTALL_DELAY: 15
+2026-12-09T21:03:14.7782738Z ##[endgroup]
+2026-12-09T21:03:16.5513551Z bun install v1.3.14 (0d9b296a)
+2026-12-09T21:03:18.4876775Z 
+2026-12-09T21:03:18.4877573Z + express@5.3.0
+2026-12-09T21:03:18.4879375Z + ws@8.22.0
+2026-12-09T21:03:18.4880003Z 
+2026-12-09T21:03:18.4880405Z 774 packages installed [1.94s]
+2026-12-09T21:03:18.5177298Z ##[end-action id=__self.__run;outcome=success;conclusion=success;duration_ms=3760]
+2026-12-09T21:03:18.5357038Z ##[group]Run actions/cache/restore@v4
+2026-12-09T21:03:18.5357393Z with:
+2026-12-09T21:03:18.5357815Z   path: ziggy-build
+.zig-cache
+apps/ziggy-template/.zig-cache
+apps/ziggy-test-app/.zig-cache
+
+2026-12-09T21:03:18.5358400Z   key: ziggy-build-windows-fabad27572829ccc7357598765dfa8e361ca61bf
+2026-12-09T21:03:18.5358788Z   fail-on-cache-miss: true
+2026-12-09T21:03:18.5359049Z   enableCrossOsArchive: false
+2026-12-09T21:03:18.5359294Z   lookup-only: false
+2026-12-09T21:03:18.5359509Z env:
+2026-12-09T21:03:18.5359689Z   BUN_VERSION: 1.3.14
+2026-12-09T21:03:18.5359908Z   NODE_VERSION: 24.15.0
+2026-12-09T21:03:18.5360123Z   MISE_LOG_LEVEL: info
+2026-12-09T21:03:18.5362631Z   GITHUB_TOKEN: ***
+2026-12-09T21:03:18.5362894Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-09T21:03:18.5363192Z   MISE_YES: 1
+2026-12-09T21:03:18.5363391Z ##[endgroup]
+2026-12-09T21:03:18.6711941Z (node:10224) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-09T21:03:18.6712778Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-09T21:03:18.9444702Z Cache hit for: ziggy-build-windows-fabad27572829ccc7357598765dfa8e361ca61bf
+2026-12-09T21:03:18.9561273Z (node:10224) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-09T21:03:19.9097075Z Received 93762230 of 93762230 (100.0%), 106.7 MBs/sec
+2026-12-09T21:03:19.9102342Z Cache Size: ~89 MB (93762230 B)
+2026-12-09T21:03:19.9144100Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/2213fee4-429a-4f92-a030-fbf22041caeb/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-09T21:03:20.8369898Z Cache restored successfully
+2026-12-09T21:03:20.8553451Z Cache restored from key: ziggy-build-windows-fabad27572829ccc7357598765dfa8e361ca61bf
+2026-12-09T21:03:20.8922482Z ##[group]Run if [ "windows" = windows ]; then
+2026-12-09T21:03:20.8922957Z [36;1mif [ "windows" = windows ]; then[0m
+2026-12-09T21:03:20.8923431Z [36;1m    echo "ZIGGY_SMOKE_BUILD=$(cygpath -m "$PWD")/ziggy-build/app" >> "$GITHUB_ENV"[0m
+2026-12-09T21:03:20.8923880Z [36;1melse[0m
+2026-12-09T21:03:20.8924220Z [36;1m    echo "ZIGGY_SMOKE_BUILD=$PWD/ziggy-build/app" >> "$GITHUB_ENV"[0m
+2026-12-09T21:03:20.8924598Z [36;1mfi[0m
+2026-12-09T21:03:20.8943705Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-09T21:03:20.8944127Z env:
+2026-12-09T21:03:20.8944337Z   BUN_VERSION: 1.3.14
+2026-12-09T21:03:20.8944574Z   NODE_VERSION: 24.15.0
+2026-12-09T21:03:20.8944797Z   MISE_LOG_LEVEL: info
+2026-12-09T21:03:20.8947318Z   GITHUB_TOKEN: ***
+2026-12-09T21:03:20.8947612Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-09T21:03:20.8947914Z   MISE_YES: 1
+2026-12-09T21:03:20.8948108Z ##[endgroup]
+2026-12-09T21:03:20.9933744Z ##[group]Run bun run test:smoke
+2026-12-09T21:03:20.9934119Z [36;1mbun run test:smoke[0m
+2026-12-09T21:03:20.9952719Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-09T21:03:20.9953137Z env:
+2026-12-09T21:03:20.9953330Z   BUN_VERSION: 1.3.14
+2026-12-09T21:03:20.9953559Z   NODE_VERSION: 24.15.0
+2026-12-09T21:03:20.9953781Z   MISE_LOG_LEVEL: info
+2026-12-09T21:03:20.9956284Z   GITHUB_TOKEN: ***
+2026-12-09T21:03:20.9956547Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-09T21:03:20.9956834Z   MISE_YES: 1
+2026-12-09T21:03:20.9957543Z   ZIGGY_SMOKE_BUILD: D:/a/ziggy/ziggy/ziggy-build/app
+2026-12-09T21:03:20.9957876Z ##[endgroup]
+2026-12-09T21:03:21.0610332Z $ bash ./smoke-tests/run-desktop.sh
+2026-12-09T21:03:21.4579010Z Building the test app for windows...
+2026-12-09T21:03:22.5279296Z --- 1-reply
+2026-12-09T21:03:30.5897564Z PASSED: 1-reply
+2026-12-09T21:03:30.7002107Z --- 2-short-task
+2026-12-09T21:03:35.9275020Z PASSED: 2-short-task
+2026-12-09T21:03:36.0435166Z --- 3-long-task-with-children
+2026-12-09T21:03:49.0360506Z PASSED: 3-long-task-with-children
+2026-12-09T21:03:49.1448910Z --- 4-cancel-long-task
+2026-12-09T21:03:56.8683012Z PASSED: 4-cancel-long-task
+2026-12-09T21:03:56.9795833Z --- 5-cancel-one-of-several-sources
+2026-12-09T21:04:25.1198738Z PASSED: 5-cancel-one-of-several-sources
+2026-12-09T21:04:25.2468319Z --- 6-edges
+2026-12-09T21:04:32.4735994Z PASSED: 6-edges
+2026-12-09T21:04:32.5878946Z --- 7-control-reports-bad-commands
+2026-12-09T21:04:37.3164387Z PASSED: 7-control-reports-bad-commands
+2026-12-09T21:04:37.4387704Z --- 8-starts-without-remote-control
+2026-12-09T21:04:58.7468207Z PASSED: 8-starts-without-remote-control
+2026-12-09T21:04:58.8606208Z --- 9-quit-ends-everything
+2026-12-09T21:05:03.4805622Z PASSED: 9-quit-ends-everything
+2026-12-09T21:05:03.5885401Z --- 10-pickers
+2026-12-09T21:05:11.9776305Z PASSED: 10-pickers
+2026-12-09T21:05:12.0885621Z --- 11-menu-ui-actions
+2026-12-09T21:05:43.0555575Z PASSED: 11-menu-ui-actions
+2026-12-09T21:05:43.1802193Z --- 12-menu-view
+2026-12-09T21:05:49.6195537Z PASSED: 12-menu-view
+2026-12-09T21:05:49.7436547Z --- 13-menu-edit
+2026-12-09T21:05:56.6783375Z PASSED: 13-menu-edit
+2026-12-09T21:05:56.7941821Z --- 14-menu-quit
+2026-12-09T21:06:01.1742884Z PASSED: 14-menu-quit
+2026-12-09T21:06:01.3024518Z --- 15-menu-devtools
+2026-12-09T21:06:08.7094643Z PASSED: 15-menu-devtools
+2026-12-09T21:06:08.8374719Z --- 16-media-server
+2026-12-09T21:06:14.2397924Z PASSED: 16-media-server
+2026-12-09T21:06:14.3622054Z --- 17-ui-storage
+2026-12-09T21:06:31.1420218Z PASSED: 17-ui-storage
+2026-12-09T21:06:31.2694546Z --- 18-keep-alive-survives-leaving
+2026-12-09T21:06:34.7722187Z PASSED: 18-keep-alive-survives-leaving
+2026-12-09T21:06:34.8822554Z --- 19-normal-task-ends-with-window
+2026-12-09T21:06:38.1514854Z PASSED: 19-normal-task-ends-with-window
+2026-12-09T21:06:38.2690032Z --- 20-drop-files
+2026-12-09T21:06:42.9134667Z PASSED: 20-drop-files
+2026-12-09T21:06:43.0410861Z --- 21-app-own-code
+2026-12-09T21:06:55.5486786Z PASSED: 21-app-own-code
+2026-12-09T21:06:55.6643553Z --- 24-ui-address
+2026-12-09T21:07:02.2088770Z The UI shows href: https://ziggy-app.invalid/index.html?testMode=1, origin: https://ziggy-app.invalid, secure context: true, localStorage: kept, indexedDB: kept, fetch: 200 has the UI and xhr: 200 has the UI
+2026-12-09T21:07:05.0277190Z PASSED: 24-ui-address
+2026-12-09T21:07:05.1538090Z --- 25-close-with-dialog-open
+2026-12-09T21:07:09.7877396Z PASSED: 25-close-with-dialog-open
+2026-12-09T21:07:09.9197128Z --- 26-log-files
+2026-12-09T21:07:15.0460151Z PASSED: 26-log-files
+2026-12-09T21:07:15.1715776Z --- 27-actions
+2026-12-09T21:07:19.7078628Z PASSED: 27-actions
+2026-12-09T21:07:19.8313540Z --- 28-config-and-state
+2026-12-09T21:07:30.9820558Z PASSED: 28-config-and-state
+2026-12-09T21:07:31.0894464Z --- 29-config-files
+2026-12-09T21:07:40.9649426Z PASSED: 29-config-files
+2026-12-09T21:07:41.0881826Z --- 30-theme
+2026-12-09T21:07:51.5261533Z PASSED: 30-theme
+2026-12-09T21:07:51.6497205Z --- 30-theme-screenshots
+2026-12-09T21:08:05.1910866Z PASSED: 30-theme-screenshots
+2026-12-09T21:08:05.3038726Z --- 32-external-links
+2026-12-09T21:08:18.1973780Z The app asked the system to open each address on windows
+2026-12-09T21:08:18.5427245Z PASSED: 32-external-links
+2026-12-09T21:08:18.6673592Z --- 32-text-box-keys
+2026-12-09T21:08:29.3786819Z PASSED: 32-text-box-keys
+2026-12-09T21:08:29.5174868Z --- 33-browser-keys
+2026-12-09T21:08:39.7454853Z PASSED: 33-browser-keys
+2026-12-09T21:08:39.8690663Z --- 34-question-mark-shortcut
+2026-12-09T21:08:46.7750803Z PASSED: 34-question-mark-shortcut
+2026-12-09T21:08:46.8969632Z --- 35-zoom-keys
+2026-12-09T21:08:52.3969696Z PASSED: 35-zoom-keys
+2026-12-09T21:08:52.5126396Z --- 36-window-targeting
+2026-12-09T21:09:01.1442069Z PASSED: 36-window-targeting
+2026-12-09T21:09:01.2513541Z --- 37-new-window
+2026-12-09T21:09:09.3684857Z PASSED: 37-new-window
+2026-12-09T21:09:09.4161147Z Passed 36, failed 0.
+2026-12-09T21:09:13.6954704Z Post job cleanup.
+2026-12-09T21:09:13.8496397Z Cache hit occurred on the primary key Windows-bun-d80712f53509543a9fc80133634b53ffb3e996d19e60eecf6425c8ef2385c7bc, not saving cache.
+2026-12-09T21:09:13.8498904Z (node:8284) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-09T21:09:13.8500889Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-09T21:09:13.8803600Z Post job cleanup.
+2026-12-09T21:09:14.0330395Z (node:9880) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-09T21:09:14.0331565Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-09T21:09:14.0666027Z Post job cleanup.
+2026-12-09T21:09:14.3175238Z Post job cleanup.
+2026-12-09T21:09:14.5287657Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-09T21:09:14.5679854Z git version 2.56.1.windows.1
+2026-12-09T21:09:14.5769301Z Temporarily overriding HOME='D:\a\_temp\8462741d-b244-4bb9-8506-e4267b470428' before making global git config changes
+2026-12-09T21:09:14.5770710Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-09T21:09:14.5780924Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-09T21:09:14.6264136Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-09T21:09:14.6855788Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-09T21:09:15.2958940Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-09T21:09:15.3325648Z http.https://github.com/.extraheader
+2026-12-09T21:09:15.3389090Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-09T21:09:15.3810299Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-09T21:09:15.9729800Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-09T21:09:16.0149544Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-09T21:09:16.6215489Z Cleaning up orphan processes
+2026-12-09T21:09:16.6723291Z Terminate orphan process: pid (2860) (msedge)
+2026-12-09T21:09:16.6806278Z Terminate orphan process: pid (7856) (msedge)
+2026-12-09T21:09:16.6920972Z Terminate orphan process: pid (9668) (msedge)
+2026-12-09T21:09:16.7210392Z Terminate orphan process: pid (9440) (msedge)
+2026-12-09T21:09:16.7327774Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache/restore@v4, actions/cache@v4, actions/checkout@v4, actions/setup-node@v4, jdx/mise-action@v2. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

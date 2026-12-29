@@ -1,0 +1,248 @@
+﻿2026-12-29T08:37:52.1321863Z Current runner version: '2.338.2'
+2026-12-29T08:37:52.1337500Z ##[group]Runner Image Provisioner
+2026-12-29T08:37:52.1338001Z Hosted Compute Agent
+2026-12-29T08:37:52.1338339Z Version: 20261207.648
+2026-12-29T08:37:52.1338694Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-29T08:37:52.1339104Z Build Date: 2026-12-07T12:11:09Z
+2026-12-29T08:37:52.1339467Z Worker ID: {3e703e7f-b404-4f0a-a26c-c5bd03a6a1ee}
+2026-12-29T08:37:52.1339855Z Region: centralus
+2026-12-29T08:37:52.1340150Z Cloud: Azure
+2026-12-29T08:37:52.1340428Z ##[endgroup]
+2026-12-29T08:37:52.1341114Z ##[group]Operating System
+2026-12-29T08:37:52.1341443Z Microsoft Windows Server 2022
+2026-12-29T08:37:52.1341749Z 10.0.20348
+2026-12-29T08:37:52.1342045Z Datacenter
+2026-12-29T08:37:52.1342317Z ##[endgroup]
+2026-12-29T08:37:52.1342635Z ##[group]Runner Image
+2026-12-29T08:37:52.1342967Z Image: windows-2022
+2026-12-29T08:37:52.1343429Z Version: 20261213.394.1
+2026-12-29T08:37:52.1344671Z Included Software: https://github.com/actions/runner-images/blob/win22/20261213.394/images/windows/Windows2022-Readme.md
+2026-12-29T08:37:52.1345992Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261213.394
+2026-12-29T08:37:52.1347041Z ##[endgroup]
+2026-12-29T08:37:52.1348019Z ##[group]GITHUB_TOKEN Permissions
+2026-12-29T08:37:52.1349629Z Contents: read
+2026-12-29T08:37:52.1350080Z Metadata: read
+2026-12-29T08:37:52.1350493Z Packages: read
+2026-12-29T08:37:52.1350899Z ##[endgroup]
+2026-12-29T08:37:52.1352299Z Secret source: Actions
+2026-12-29T08:37:52.1352988Z Cache mode: write
+2026-12-29T08:37:52.1353585Z Prepare workflow directory
+2026-12-29T08:37:52.1584843Z Prepare all required actions
+2026-12-29T08:37:52.1630151Z Getting action download info
+2026-12-29T08:37:52.4817523Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-29T08:37:52.5599729Z Download action repository 'oven-sh/setup-bun@v2' (SHA:0c5077e51419868618aeaa5fe8019c62421857d6)
+2026-12-29T08:37:52.6908798Z Download action repository 'actions/cache@v4' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-12-29T08:37:52.8908388Z Complete job name: menu-paste (windows-2022)
+2026-12-29T08:37:53.0447400Z ##[group]Run actions/checkout@v4
+2026-12-29T08:37:53.0448082Z with:
+2026-12-29T08:37:53.0448309Z   repository: ashleydavis/ziggy
+2026-12-29T08:37:53.0450357Z   token: ***
+2026-12-29T08:37:53.0450577Z   ssh-strict: true
+2026-12-29T08:37:53.0450802Z   ssh-user: git
+2026-12-29T08:37:53.0451032Z   persist-credentials: true
+2026-12-29T08:37:53.0451286Z   clean: true
+2026-12-29T08:37:53.0451536Z   sparse-checkout-cone-mode: true
+2026-12-29T08:37:53.0451808Z   fetch-depth: 1
+2026-12-29T08:37:53.0452028Z   fetch-tags: false
+2026-12-29T08:37:53.0452260Z   show-progress: true
+2026-12-29T08:37:53.0452488Z   lfs: false
+2026-12-29T08:37:53.0452702Z   submodules: false
+2026-12-29T08:37:53.0452932Z   set-safe-directory: true
+2026-12-29T08:37:53.0453196Z   allow-unsafe-pr-checkout: false
+2026-12-29T08:37:53.0453579Z ##[endgroup]
+2026-12-29T08:37:53.1420520Z Syncing repository: ashleydavis/ziggy
+2026-12-29T08:37:53.1422212Z ##[group]Getting Git version info
+2026-12-29T08:37:53.1422853Z Working directory is 'D:\a\ziggy\ziggy'
+2026-12-29T08:37:53.2000674Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-29T08:37:53.5129340Z git version 2.56.1.windows.2
+2026-12-29T08:37:53.5159234Z ##[endgroup]
+2026-12-29T08:37:53.5175373Z Temporarily overriding HOME='D:\a\_temp\68ead2d3-1b4f-4e1e-8387-46a614e9c783' before making global git config changes
+2026-12-29T08:37:53.5176720Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T08:37:53.5183571Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-29T08:37:53.5696848Z Deleting the contents of 'D:\a\ziggy\ziggy'
+2026-12-29T08:37:53.5699976Z ##[group]Initializing the repository
+2026-12-29T08:37:53.5705860Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\ziggy\ziggy
+2026-12-29T08:37:53.6328232Z Initialized empty Git repository in D:/a/ziggy/ziggy/.git/
+2026-12-29T08:37:53.6353469Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/ashleydavis/ziggy
+2026-12-29T08:37:53.7219006Z ##[endgroup]
+2026-12-29T08:37:53.7219744Z ##[group]Disabling automatic garbage collection
+2026-12-29T08:37:53.7224776Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-29T08:37:53.7417120Z ##[endgroup]
+2026-12-29T08:37:53.7417637Z ##[group]Setting up auth
+2026-12-29T08:37:53.7425190Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T08:37:53.7618914Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-29T08:37:55.0770321Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T08:37:55.0966224Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-29T08:37:55.4311993Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T08:37:55.4505280Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-29T08:37:55.7927919Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-29T08:37:55.8130500Z ##[endgroup]
+2026-12-29T08:37:55.8130807Z ##[group]Fetching the repository
+2026-12-29T08:37:55.8138743Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b99d1bca625ff439b158b3c0139aa0a2b32a8107:refs/remotes/origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:37:57.0110772Z From https://github.com/ashleydavis/ziggy
+2026-12-29T08:37:57.0111527Z  * [new ref]         b99d1bca625ff439b158b3c0139aa0a2b32a8107 -> origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:37:57.0129791Z ##[endgroup]
+2026-12-29T08:37:57.0130041Z ##[group]Determining the checkout info
+2026-12-29T08:37:57.0131994Z ##[endgroup]
+2026-12-29T08:37:57.0140955Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-29T08:37:57.0559799Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-29T08:37:57.0807811Z ##[group]Checking out the ref
+2026-12-29T08:37:57.0813970Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B tmp-root-cause-windows-menu-paste refs/remotes/origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:37:57.3134442Z Switched to a new branch 'tmp-root-cause-windows-menu-paste'
+2026-12-29T08:37:57.3187860Z branch 'tmp-root-cause-windows-menu-paste' set up to track 'origin/tmp-root-cause-windows-menu-paste'.
+2026-12-29T08:37:57.3227450Z ##[endgroup]
+2026-12-29T08:37:57.3541837Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-29T08:37:57.3715652Z b99d1bca625ff439b158b3c0139aa0a2b32a8107
+2026-12-29T08:37:57.3995392Z ##[group]Run oven-sh/setup-bun@v2
+2026-12-29T08:37:57.3995594Z with:
+2026-12-29T08:37:57.3995710Z   bun-version: 1.3.14
+2026-12-29T08:37:57.3995828Z   no-cache: false
+2026-12-29T08:37:57.3997684Z   token: ***
+2026-12-29T08:37:57.3997851Z ##[endgroup]
+2026-12-29T08:37:57.7659532Z Cache hit for: bun-xETSyylFWPAobx/lMzEMUmGLIN4=
+2026-12-29T08:37:58.4505937Z Received 36521308 of 36521308 (100.0%), 66.5 MBs/sec
+2026-12-29T08:37:58.4507919Z Cache Size: ~35 MB (36521308 B)
+2026-12-29T08:37:58.4530030Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/76ce2ee8-7578-4cef-ae9a-b73c54af22da/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-29T08:37:58.6720592Z Cache restored successfully
+2026-12-29T08:37:58.6721292Z [command]C:\Users\runneradmin\.bun\bin\bun.exe --revision
+2026-12-29T08:37:59.8553222Z 1.3.14+0d9b296af
+2026-12-29T08:37:59.8565449Z Using a cached version of Bun: 1.3.14+0d9b296af
+2026-12-29T08:37:59.8773671Z ##[group]Run bun install
+2026-12-29T08:37:59.8773928Z [36;1mbun install[0m
+2026-12-29T08:37:59.8785583Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:37:59.8785836Z ##[endgroup]
+2026-12-29T08:38:00.1417855Z bun install v1.3.14 (0d9b296a)
+2026-12-29T08:38:24.7813534Z 
+2026-12-29T08:38:24.7814507Z + express@5.3.0
+2026-12-29T08:38:24.7815407Z + ws@8.22.0
+2026-12-29T08:38:24.7815756Z 
+2026-12-29T08:38:24.7815867Z 774 packages installed [24.64s]
+2026-12-29T08:38:24.8084828Z ##[group]Run actions/cache/restore@v4
+2026-12-29T08:38:24.8085044Z with:
+2026-12-29T08:38:24.8085329Z   path: ziggy-build
+.zig-cache
+apps/ziggy-template/.zig-cache
+apps/ziggy-test-app/.zig-cache
+
+2026-12-29T08:38:24.8085686Z   key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:38:24.8085914Z   fail-on-cache-miss: true
+2026-12-29T08:38:24.8086065Z   enableCrossOsArchive: false
+2026-12-29T08:38:24.8086209Z   lookup-only: false
+2026-12-29T08:38:24.8086338Z ##[endgroup]
+2026-12-29T08:38:24.8884120Z (node:7188) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-29T08:38:24.8884560Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-29T08:38:25.0740116Z Cache hit for: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:38:25.0820305Z (node:7188) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-29T08:38:25.6801577Z Received 34233404 of 34233404 (100.0%), 70.4 MBs/sec
+2026-12-29T08:38:25.6803253Z Cache Size: ~33 MB (34233404 B)
+2026-12-29T08:38:25.6821488Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/01f9b986-900c-430d-a475-ff44a807cece/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-29T08:38:25.8985332Z Cache restored successfully
+2026-12-29T08:38:25.9077311Z Cache restored from key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:38:25.9284074Z ##[group]Run export ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/ziggy-build/app"
+2026-12-29T08:38:25.9284485Z [36;1mexport ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/ziggy-build/app"[0m
+2026-12-29T08:38:25.9284739Z [36;1mexport ZIGGY_PER_TEST_TIMEOUT=240[0m
+2026-12-29T08:38:25.9284922Z [36;1mfailures=0[0m
+2026-12-29T08:38:25.9285065Z [36;1mfor run in 1 2 3; do[0m
+2026-12-29T08:38:25.9285233Z [36;1m    echo "=== run $run on windows-2022"[0m
+2026-12-29T08:38:25.9285519Z [36;1m    bash smoke-tests/run.sh windows 13-menu-edit || failures=$((failures + 1))[0m
+2026-12-29T08:38:25.9285759Z [36;1mdone[0m
+2026-12-29T08:38:25.9285950Z [36;1mecho "RESULT windows-2022: $failures of 3 runs failed"[0m
+2026-12-29T08:38:25.9286164Z [36;1m[ "$failures" -eq 0 ][0m
+2026-12-29T08:38:25.9293942Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:38:25.9294192Z ##[endgroup]
+2026-12-29T08:38:25.9778322Z === run 1 on windows-2022
+2026-12-29T08:38:27.2395069Z Building the test app for windows...
+2026-12-29T08:38:28.1755260Z --- 13-menu-edit
+2026-12-29T08:38:39.3350091Z STEP insert: notes hold "hello world" after 0 s
+2026-12-29T08:38:39.5228468Z STEP cut: notes hold "" after 0 s
+2026-12-29T08:38:50.3825088Z STEP paste: MISSING, notes hold "" and not "hello world"
+2026-12-29T08:38:50.3825524Z PROBE at: after a paste that did not arrive
+2026-12-29T08:38:55.1361424Z PROBE sequence 5
+2026-12-29T08:38:55.3936552Z PROBE foreground class=ConsoleWindowClass title=C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent pid=4728 process=hosted-compute-agent
+2026-12-29T08:38:55.3946385Z PROBE clipboard-open-by none process=
+2026-12-29T08:38:55.3965397Z PROBE clipboard-owner class=ZiggyNativeAppWindow title=Ziggy test app pid=7124 process=ziggy-test-app
+2026-12-29T08:38:55.5441952Z PROBE clipboard-text [hello world]
+2026-12-29T08:38:55.5461860Z PROBE windows 10.0.20348.0
+2026-12-29T08:38:55.5541516Z PROBE webview2 131.0.2903.86
+2026-12-29T08:39:06.4613719Z STEP second-paste: MISSING, notes hold "" and not "hello world"
+2026-12-29T08:39:06.6792275Z STEP ctrl-v: notes hold "hello world" after 0 s
+2026-12-29T08:39:06.6792858Z FAILED: the first paste never arrived
+2026-12-29T08:39:06.9272476Z FAILED: 13-menu-edit (exit 1). Its files are in C:/Users/runneradmin/AppData/Local/Temp/ziggy-tests/ziggy-test-app-13-menu-edit-WtarMA
+2026-12-29T08:39:06.9405856Z --- the end of app.log:
+2026-12-29T08:39:06.9686601Z The state file C:/Users/runneradmin/AppData/Local/Temp/ziggy-tests/ziggy-test-app-13-menu-edit-WtarMA/state\state.json does not exist yet, so the app starts with an empty state.
+2026-12-29T08:39:06.9687442Z [Frontend] the page sent a ping
+2026-12-29T08:39:06.9687681Z ping received
+2026-12-29T08:39:06.9823792Z --- the end of remote-control-server.log:
+2026-12-29T08:39:06.9958071Z The remote control server is listening: the app on 127.0.0.1:54250, the script on 127.0.0.1:54251.
+2026-12-29T08:39:07.3325998Z Passed 0, failed 1.
+2026-12-29T08:39:07.3326283Z Failed: 13-menu-edit
+2026-12-29T08:39:07.4483378Z === run 2 on windows-2022
+2026-12-29T08:39:07.6753174Z Building the test app for windows...
+2026-12-29T08:39:08.6071040Z --- 13-menu-edit
+2026-12-29T08:39:11.2115304Z STEP insert: notes hold "hello world" after 0 s
+2026-12-29T08:39:11.4444058Z STEP cut: notes hold "" after 0 s
+2026-12-29T08:39:22.3840209Z STEP paste: MISSING, notes hold "" and not "hello world"
+2026-12-29T08:39:22.3840635Z PROBE at: after a paste that did not arrive
+2026-12-29T08:39:22.6918949Z PROBE sequence 10
+2026-12-29T08:39:22.7441628Z PROBE foreground class=ConsoleWindowClass title=C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent pid=4728 process=hosted-compute-agent
+2026-12-29T08:39:22.7453548Z PROBE clipboard-open-by none process=
+2026-12-29T08:39:22.7492082Z PROBE clipboard-owner class=ZiggyNativeAppWindow title=Ziggy test app pid=3976 process=ziggy-test-app
+2026-12-29T08:39:22.7555965Z PROBE clipboard-text [hello world]
+2026-12-29T08:39:22.7582091Z PROBE windows 10.0.20348.0
+2026-12-29T08:39:22.7613790Z PROBE webview2 131.0.2903.86
+2026-12-29T08:39:33.7425290Z STEP second-paste: MISSING, notes hold "" and not "hello world"
+2026-12-29T08:39:33.9599730Z STEP ctrl-v: notes hold "hello world" after 0 s
+2026-12-29T08:39:33.9600165Z FAILED: the first paste never arrived
+2026-12-29T08:39:34.1426977Z FAILED: 13-menu-edit (exit 1). Its files are in C:/Users/runneradmin/AppData/Local/Temp/ziggy-tests/ziggy-test-app-13-menu-edit-katxC2
+2026-12-29T08:39:34.1575065Z --- the end of app.log:
+2026-12-29T08:39:34.1720581Z The state file C:/Users/runneradmin/AppData/Local/Temp/ziggy-tests/ziggy-test-app-13-menu-edit-katxC2/state\state.json does not exist yet, so the app starts with an empty state.
+2026-12-29T08:39:34.1724800Z [Frontend] the page sent a ping
+2026-12-29T08:39:34.1725046Z ping received
+2026-12-29T08:39:34.1863132Z --- the end of remote-control-server.log:
+2026-12-29T08:39:34.2003620Z The remote control server is listening: the app on 127.0.0.1:54271, the script on 127.0.0.1:54272.
+2026-12-29T08:39:34.5411854Z Passed 0, failed 1.
+2026-12-29T08:39:34.5412153Z Failed: 13-menu-edit
+2026-12-29T08:39:34.6225594Z === run 3 on windows-2022
+2026-12-29T08:39:34.7833766Z Building the test app for windows...
+2026-12-29T08:39:35.6071223Z --- 13-menu-edit
+2026-12-29T08:39:38.2254328Z STEP insert: notes hold "hello world" after 0 s
+2026-12-29T08:39:38.4594875Z STEP cut: notes hold "" after 0 s
+2026-12-29T08:39:49.4613723Z STEP paste: MISSING, notes hold "" and not "hello world"
+2026-12-29T08:39:49.4614140Z PROBE at: after a paste that did not arrive
+2026-12-29T08:39:49.7584932Z PROBE sequence 15
+2026-12-29T08:39:49.8111222Z PROBE foreground class=ConsoleWindowClass title=C:\ProgramData\GitHub\HostedComputeAgent\hosted-compute-agent pid=4728 process=hosted-compute-agent
+2026-12-29T08:39:49.8127650Z PROBE clipboard-open-by none process=
+2026-12-29T08:39:49.8170318Z PROBE clipboard-owner class=ZiggyNativeAppWindow title=Ziggy test app pid=6980 process=ziggy-test-app
+2026-12-29T08:39:49.8231085Z PROBE clipboard-text [hello world]
+2026-12-29T08:39:49.8255015Z PROBE windows 10.0.20348.0
+2026-12-29T08:39:49.8287294Z PROBE webview2 131.0.2903.86
+2026-12-29T08:40:00.7569312Z STEP second-paste: MISSING, notes hold "" and not "hello world"
+2026-12-29T08:40:00.9753173Z STEP ctrl-v: notes hold "hello world" after 0 s
+2026-12-29T08:40:00.9753605Z FAILED: the first paste never arrived
+2026-12-29T08:40:01.1563740Z FAILED: 13-menu-edit (exit 1). Its files are in C:/Users/runneradmin/AppData/Local/Temp/ziggy-tests/ziggy-test-app-13-menu-edit-goHofX
+2026-12-29T08:40:01.1708484Z --- the end of app.log:
+2026-12-29T08:40:01.1858493Z The state file C:/Users/runneradmin/AppData/Local/Temp/ziggy-tests/ziggy-test-app-13-menu-edit-goHofX/state\state.json does not exist yet, so the app starts with an empty state.
+2026-12-29T08:40:01.1860321Z [Frontend] the page sent a ping
+2026-12-29T08:40:01.1860583Z ping received
+2026-12-29T08:40:01.1994387Z --- the end of remote-control-server.log:
+2026-12-29T08:40:01.2114174Z The remote control server is listening: the app on 127.0.0.1:54293, the script on 127.0.0.1:54294.
+2026-12-29T08:40:01.5489408Z Passed 0, failed 1.
+2026-12-29T08:40:01.5489716Z Failed: 13-menu-edit
+2026-12-29T08:40:01.6435674Z RESULT windows-2022: 3 of 3 runs failed
+2026-12-29T08:40:02.0546489Z ##[error]Process completed with exit code 1.
+2026-12-29T08:40:02.0723423Z Post job cleanup.
+2026-12-29T08:40:02.1897913Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-29T08:40:02.2112972Z git version 2.56.1.windows.2
+2026-12-29T08:40:02.2161351Z Temporarily overriding HOME='D:\a\_temp\149f59a6-c754-49f4-bbd0-8646e62d9412' before making global git config changes
+2026-12-29T08:40:02.2161820Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T08:40:02.2170338Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-29T08:40:02.2422627Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T08:40:02.2671935Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-29T08:40:02.7027729Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T08:40:02.7244009Z http.https://github.com/.extraheader
+2026-12-29T08:40:02.7279886Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-29T08:40:02.7538997Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-29T08:40:03.1873052Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T08:40:03.2119293Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-29T08:40:03.6568831Z Cleaning up orphan processes
+2026-12-29T08:40:03.6780836Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache/restore@v4, actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

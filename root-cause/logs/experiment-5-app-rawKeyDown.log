@@ -1,0 +1,320 @@
+﻿2026-12-29T08:51:26.3889747Z Current runner version: '2.338.2'
+2026-12-29T08:51:26.3915327Z ##[group]Runner Image Provisioner
+2026-12-29T08:51:26.3916081Z Hosted Compute Agent
+2026-12-29T08:51:26.3916678Z Version: 20261207.648
+2026-12-29T08:51:26.3917236Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-29T08:51:26.3917900Z Build Date: 2026-12-07T12:11:09Z
+2026-12-29T08:51:26.3918529Z Worker ID: {d8d82b50-dba8-4c18-b949-008b809cabe5}
+2026-12-29T08:51:26.3919159Z Region: westcentralus
+2026-12-29T08:51:26.3919671Z Cloud: Azure
+2026-12-29T08:51:26.3920197Z ##[endgroup]
+2026-12-29T08:51:26.3921473Z ##[group]Operating System
+2026-12-29T08:51:26.3922075Z Microsoft Windows Server 2022
+2026-12-29T08:51:26.3922634Z 10.0.20348
+2026-12-29T08:51:26.3923119Z Datacenter
+2026-12-29T08:51:26.3923583Z ##[endgroup]
+2026-12-29T08:51:26.3924050Z ##[group]Runner Image
+2026-12-29T08:51:26.3924558Z Image: windows-2022
+2026-12-29T08:51:26.3925053Z Version: 20261213.394.1
+2026-12-29T08:51:26.3926382Z Included Software: https://github.com/actions/runner-images/blob/win22/20261213.394/images/windows/Windows2022-Readme.md
+2026-12-29T08:51:26.3927805Z Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261213.394
+2026-12-29T08:51:26.3928675Z ##[endgroup]
+2026-12-29T08:51:26.3929771Z ##[group]GITHUB_TOKEN Permissions
+2026-12-29T08:51:26.3931594Z Contents: read
+2026-12-29T08:51:26.3932151Z Metadata: read
+2026-12-29T08:51:26.3932652Z Packages: read
+2026-12-29T08:51:26.3933114Z ##[endgroup]
+2026-12-29T08:51:26.3935267Z Secret source: Actions
+2026-12-29T08:51:26.3936578Z Cache mode: write
+2026-12-29T08:51:26.3937651Z Prepare workflow directory
+2026-12-29T08:51:26.4405540Z Prepare all required actions
+2026-12-29T08:51:26.4474790Z Getting action download info
+2026-12-29T08:51:26.8190818Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-29T08:51:26.9427689Z Download action repository 'oven-sh/setup-bun@v2' (SHA:0c5077e51419868618aeaa5fe8019c62421857d6)
+2026-12-29T08:51:27.3936468Z Download action repository 'jdx/mise-action@v5' (SHA:52c224d3fd1306f28093070a2459b5ad26d3fcf7)
+2026-12-29T08:51:28.0433463Z Download action repository 'actions/cache@v4' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-12-29T08:51:28.3765378Z Complete job name: app (rawKeyDown)
+2026-12-29T08:51:28.5745787Z ##[group]Run actions/checkout@v4
+2026-12-29T08:51:28.5747228Z with:
+2026-12-29T08:51:28.5748024Z   repository: ashleydavis/ziggy
+2026-12-29T08:51:28.5755491Z   token: ***
+2026-12-29T08:51:28.5756275Z   ssh-strict: true
+2026-12-29T08:51:28.5757062Z   ssh-user: git
+2026-12-29T08:51:28.5757866Z   persist-credentials: true
+2026-12-29T08:51:28.5758742Z   clean: true
+2026-12-29T08:51:28.5759556Z   sparse-checkout-cone-mode: true
+2026-12-29T08:51:28.5760526Z   fetch-depth: 1
+2026-12-29T08:51:28.5761313Z   fetch-tags: false
+2026-12-29T08:51:28.5762125Z   show-progress: true
+2026-12-29T08:51:28.5762949Z   lfs: false
+2026-12-29T08:51:28.5763698Z   submodules: false
+2026-12-29T08:51:28.5764540Z   set-safe-directory: true
+2026-12-29T08:51:28.5765479Z   allow-unsafe-pr-checkout: false
+2026-12-29T08:51:28.5766658Z ##[endgroup]
+2026-12-29T08:51:28.7218686Z Syncing repository: ashleydavis/ziggy
+2026-12-29T08:51:28.7221327Z ##[group]Getting Git version info
+2026-12-29T08:51:28.7222475Z Working directory is 'D:\a\ziggy\ziggy'
+2026-12-29T08:51:28.8215291Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-29T08:51:29.1060376Z git version 2.56.1.windows.2
+2026-12-29T08:51:29.1104975Z ##[endgroup]
+2026-12-29T08:51:29.1122073Z Temporarily overriding HOME='D:\a\_temp\95e951ef-20ce-4570-a003-0ce385098eb1' before making global git config changes
+2026-12-29T08:51:29.1122962Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T08:51:29.1133015Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-29T08:51:29.1602543Z Deleting the contents of 'D:\a\ziggy\ziggy'
+2026-12-29T08:51:29.1607669Z ##[group]Initializing the repository
+2026-12-29T08:51:29.1616460Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\ziggy\ziggy
+2026-12-29T08:51:29.2322643Z Initialized empty Git repository in D:/a/ziggy/ziggy/.git/
+2026-12-29T08:51:29.2362694Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/ashleydavis/ziggy
+2026-12-29T08:51:29.2825679Z ##[endgroup]
+2026-12-29T08:51:29.2826279Z ##[group]Disabling automatic garbage collection
+2026-12-29T08:51:29.2826829Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-29T08:51:29.3111049Z ##[endgroup]
+2026-12-29T08:51:29.3111542Z ##[group]Setting up auth
+2026-12-29T08:51:29.3123136Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T08:51:29.3405904Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-29T08:51:30.5492441Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T08:51:30.5777344Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-29T08:51:31.1195964Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T08:51:31.1503111Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-29T08:51:31.6838083Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-29T08:51:31.7155539Z ##[endgroup]
+2026-12-29T08:51:31.7156228Z ##[group]Fetching the repository
+2026-12-29T08:51:31.7169301Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +b6ab36c7eeddb088b054cd3e797b5d0e0e8cc561:refs/remotes/origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:51:33.3080788Z From https://github.com/ashleydavis/ziggy
+2026-12-29T08:51:33.3081550Z  * [new ref]         b6ab36c7eeddb088b054cd3e797b5d0e0e8cc561 -> origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:51:33.3110879Z ##[endgroup]
+2026-12-29T08:51:33.3111260Z ##[group]Determining the checkout info
+2026-12-29T08:51:33.3182023Z ##[endgroup]
+2026-12-29T08:51:33.3183131Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-29T08:51:33.3492319Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-29T08:51:33.3767573Z ##[group]Checking out the ref
+2026-12-29T08:51:33.3776119Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B tmp-root-cause-windows-menu-paste refs/remotes/origin/tmp-root-cause-windows-menu-paste
+2026-12-29T08:51:33.7242788Z Switched to a new branch 'tmp-root-cause-windows-menu-paste'
+2026-12-29T08:51:33.7265430Z branch 'tmp-root-cause-windows-menu-paste' set up to track 'origin/tmp-root-cause-windows-menu-paste'.
+2026-12-29T08:51:33.7308676Z ##[endgroup]
+2026-12-29T08:51:33.7664835Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-29T08:51:33.7911246Z b6ab36c7eeddb088b054cd3e797b5d0e0e8cc561
+2026-12-29T08:51:33.8313823Z ##[group]Run oven-sh/setup-bun@v2
+2026-12-29T08:51:33.8314167Z with:
+2026-12-29T08:51:33.8314363Z   bun-version: 1.3.14
+2026-12-29T08:51:33.8314583Z   no-cache: false
+2026-12-29T08:51:33.8317002Z   token: ***
+2026-12-29T08:51:33.8317185Z ##[endgroup]
+2026-12-29T08:51:34.3693676Z Cache hit for: bun-xETSyylFWPAobx/lMzEMUmGLIN4=
+2026-12-29T08:51:35.3074857Z Received 36521308 of 36521308 (100.0%), 46.9 MBs/sec
+2026-12-29T08:51:35.3078971Z Cache Size: ~35 MB (36521308 B)
+2026-12-29T08:51:35.3123484Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/0f029ab4-476b-4a4f-aa95-900633bde2ad/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-29T08:51:35.5926118Z Cache restored successfully
+2026-12-29T08:51:35.5955621Z [command]C:\Users\runneradmin\.bun\bin\bun.exe --revision
+2026-12-29T08:51:36.6815290Z 1.3.14+0d9b296af
+2026-12-29T08:51:36.6832348Z Using a cached version of Bun: 1.3.14+0d9b296af
+2026-12-29T08:51:36.7202666Z ##[group]Run jdx/mise-action@v5
+2026-12-29T08:51:36.7202970Z with:
+2026-12-29T08:51:36.7203166Z   install_args: zig jq
+2026-12-29T08:51:36.7203371Z   auto_update: false
+2026-12-29T08:51:36.7203569Z   minimum_release_age: 24h
+2026-12-29T08:51:36.7203782Z   install: true
+2026-12-29T08:51:36.7203961Z   monorepo: true
+2026-12-29T08:51:36.7204135Z   bootstrap: false
+2026-12-29T08:51:36.7204309Z   cache: true
+2026-12-29T08:51:36.7204474Z   cache_save: true
+2026-12-29T08:51:36.7204650Z   cache_save_post: false
+2026-12-29T08:51:36.7204871Z   cache_tasks: false
+2026-12-29T08:51:36.7205074Z   cache_tasks_save_on_pull_request: false
+2026-12-29T08:51:36.7205330Z   cache_restore_retry_budget: 0s
+2026-12-29T08:51:36.7205554Z   cache_save_retry_budget: 0s
+2026-12-29T08:51:36.7205774Z   cache_key_prefix: mise-v1
+2026-12-29T08:51:36.7205978Z   cache_max_age_days: 30
+2026-12-29T08:51:36.7206180Z   experimental: false
+2026-12-29T08:51:36.7206365Z   log_level: info
+2026-12-29T08:51:36.7206578Z   reshim: false
+2026-12-29T08:51:36.7206758Z   add_shims_to_path: true
+2026-12-29T08:51:36.7209178Z   github_token: ***
+2026-12-29T08:51:36.7211578Z   github_job_token: ***
+2026-12-29T08:51:36.7211791Z   persist_github_token: false
+2026-12-29T08:51:36.7212013Z   fetch_from_github: true
+2026-12-29T08:51:36.7212212Z   env: true
+2026-12-29T08:51:36.7212375Z   export_path: true
+2026-12-29T08:51:36.7212571Z   wings_enabled: false
+2026-12-29T08:51:36.7212762Z ##[endgroup]
+2026-12-29T08:51:36.9365336Z Setting MISE_DATA_DIR=D:\mise
+2026-12-29T08:51:36.9562029Z ##[group]Restoring mise cache
+2026-12-29T08:51:37.0125333Z Hashed mise config files in 0.1s
+2026-12-29T08:51:37.3292182Z Cache hit for: mise-v1-windows-x64-win22-3bf4a0d67d88dc5aa5be7ff0ac03c5258bf51c307989c5c5477fdc7134d93fb1-p693-96dd6fb012656a3042cc1c93dfb6d852a2d8909a03d9e09534894fa6bb7139f6
+2026-12-29T08:51:38.5424408Z Received 109051904 of 187363410 (58.2%), 101.3 MBs/sec
+2026-12-29T08:51:39.1069384Z Received 187363410 of 187363410 (100.0%), 112.2 MBs/sec
+2026-12-29T08:51:39.1075064Z Cache Size: ~179 MB (187363410 B)
+2026-12-29T08:51:39.1164291Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/d5c4c5a3-dfec-4a1d-ac78-a98def1fd71f/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-29T08:51:44.1716456Z Cache restored successfully
+2026-12-29T08:51:44.1859301Z mise cache restored from key: "mise-v1-windows-x64-win22-3bf4a0d67d88dc5aa5be7ff0ac03c5258bf51c307989c5c5477fdc7134d93fb1-p693-96dd6fb012656a3042cc1c93dfb6d852a2d8909a03d9e09534894fa6bb7139f6"
+2026-12-29T08:51:44.5183286Z Verified existing mise-v2026.12.20-windows-x64.exe against signed checksums
+2026-12-29T08:51:44.5184419Z Verified existing mise@2026.12.20
+2026-12-29T08:51:44.8368962Z ##[group]Setting env vars
+2026-12-29T08:51:44.8369577Z Setting MISE_LOG_LEVEL=info
+2026-12-29T08:51:44.8378905Z Setting MISE_TRUSTED_CONFIG_PATHS=D:\a\ziggy\ziggy
+2026-12-29T08:51:44.8381882Z Setting MISE_YES=1
+2026-12-29T08:51:44.8386194Z ##[group]Running mise --version
+2026-12-29T08:51:44.8405019Z [command]D:\mise\bin\mise.exe --version
+2026-12-29T08:51:44.9637186Z 2026.12.20 windows-x64 (2026-12-27)
+2026-12-29T08:51:44.9699915Z ##[endgroup]
+2026-12-29T08:51:44.9701606Z Adding D:\mise\shims to PATH
+2026-12-29T08:51:44.9706361Z Adding D:\mise\bin to PATH
+2026-12-29T08:51:45.0003962Z ##[group]Running mise install zig jq
+2026-12-29T08:51:45.0013157Z [command]D:\mise\bin\mise.exe install zig jq
+2026-12-29T08:51:45.0329225Z [2mmise[0m [2mby @jdx[0m – installing 2 tools
+2026-12-29T08:51:45.2804787Z [2mmise[0m [38;5;11m⇢[0m [34mjq[0m@1.7.1    244ms · already installed
+2026-12-29T08:51:45.3380621Z [2mmise[0m [38;5;11m⇢[0m [34mzig[0m@0.16.0  302ms · already installed
+2026-12-29T08:51:45.3387450Z [2mmise[0m [36m████████████████[0m[31m[0m[2m[0m 2/2 · installed 0 tools · 2 already installed in 305ms
+2026-12-29T08:51:46.4097892Z ##[endgroup]
+2026-12-29T08:51:46.4119443Z ##[group]Running mise ls
+2026-12-29T08:51:46.4131983Z [command]D:\mise\bin\mise.exe ls
+2026-12-29T08:51:46.4440987Z bun                              1.3.14 (missing)   D:\a\ziggy\ziggy\mise.toml  1.3.14
+2026-12-29T08:51:46.4442653Z github:ashleydavis/what-changed  0.0.6 (missing)    D:\a\ziggy\ziggy\mise.toml  0.0.6
+2026-12-29T08:51:46.4443405Z jq                               1.7.1              D:\a\ziggy\ziggy\mise.toml  1.7.1
+2026-12-29T08:51:46.4444067Z node                             24.15.0 (missing)  D:\a\ziggy\ziggy\mise.toml  24.15.0
+2026-12-29T08:51:46.4444752Z zig                              0.16.0             D:\a\ziggy\ziggy\mise.toml  0.16.0
+2026-12-29T08:51:46.4488275Z ##[endgroup]
+2026-12-29T08:51:46.4870919Z ##[group]Exporting mise environment variables
+2026-12-29T08:51:46.5904503Z Masked 0 redacted values
+2026-12-29T08:51:46.6538486Z Exported 0 variables
+2026-12-29T08:51:46.6538854Z Adding D:\mise\installs\zig\0.16.0 to PATH
+2026-12-29T08:51:46.6541426Z Adding D:\mise\installs\jq\1.7.1 to PATH
+2026-12-29T08:51:46.6544545Z ##[endgroup]
+2026-12-29T08:51:46.6544841Z Adding D:\mise\bin to PATH
+2026-12-29T08:51:46.6874370Z ##[group]Run bun install
+2026-12-29T08:51:46.6874705Z [36;1mbun install[0m
+2026-12-29T08:51:46.6893057Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:51:46.6893459Z env:
+2026-12-29T08:51:46.6893638Z   MISE_DATA_DIR: D:\mise
+2026-12-29T08:51:46.6893858Z   MISE_LOG_LEVEL: info
+2026-12-29T08:51:46.6894092Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-29T08:51:46.6894378Z   MISE_YES: 1
+2026-12-29T08:51:46.6894553Z ##[endgroup]
+2026-12-29T08:51:46.8514705Z bun install v1.3.14 (0d9b296a)
+2026-12-29T08:52:11.0323861Z 
+2026-12-29T08:52:11.0325152Z + express@5.3.0
+2026-12-29T08:52:11.0326141Z + ws@8.22.0
+2026-12-29T08:52:11.0326339Z 
+2026-12-29T08:52:11.0326485Z 774 packages installed [24.19s]
+2026-12-29T08:52:11.0660871Z ##[group]Run bun run --filter=ziggy-test-app setup
+2026-12-29T08:52:11.0661350Z [36;1mbun run --filter=ziggy-test-app setup[0m
+2026-12-29T08:52:11.0676828Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:52:11.0677225Z env:
+2026-12-29T08:52:11.0677422Z   MISE_DATA_DIR: D:\mise
+2026-12-29T08:52:11.0677636Z   MISE_LOG_LEVEL: info
+2026-12-29T08:52:11.0677872Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-29T08:52:11.0678157Z   MISE_YES: 1
+2026-12-29T08:52:11.0678337Z ##[endgroup]
+2026-12-29T08:52:11.5331054Z ziggy-test-app setup: Downloading https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip
+2026-12-29T08:52:13.0567217Z ziggy-test-app setup: WiX Toolset 3.14.1 is in D:/a/ziggy/ziggy/apps/ziggy-test-app/wix/wix-3.14.1
+2026-12-29T08:52:13.4442749Z ziggy-test-app setup: Microsoft's C++ toolchain and the Windows SDK are installed.
+2026-12-29T08:52:13.5418241Z ziggy-test-app setup: Downloading https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.3856.49/microsoft.web.webview2.1.0.3856.49.nupkg
+2026-12-29T08:52:13.7727578Z ziggy-test-app setup: Downloading https://raw.githubusercontent.com/mirror/mingw-w64/b70f2474437017368c99ca202809f20c4f773855/mingw-w64-headers/include/eventtoken.h
+2026-12-29T08:52:14.4445930Z ziggy-test-app setup: WebView2 SDK 1.0.3856.49 is in D:/a/ziggy/ziggy/apps/ziggy-test-app/webview2-sdk
+2026-12-29T08:52:14.4522569Z ziggy-test-app setup: Exited with code 0
+2026-12-29T08:52:14.4739908Z ##[group]Run actions/cache/restore@v4
+2026-12-29T08:52:14.4740257Z with:
+2026-12-29T08:52:14.4740676Z   path: ziggy-build
+.zig-cache
+apps/ziggy-template/.zig-cache
+apps/ziggy-test-app/.zig-cache
+
+2026-12-29T08:52:14.4741457Z   key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:52:14.4741832Z   fail-on-cache-miss: true
+2026-12-29T08:52:14.4742074Z   enableCrossOsArchive: false
+2026-12-29T08:52:14.4742313Z   lookup-only: false
+2026-12-29T08:52:14.4742508Z env:
+2026-12-29T08:52:14.4742689Z   MISE_DATA_DIR: D:\mise
+2026-12-29T08:52:14.4742897Z   MISE_LOG_LEVEL: info
+2026-12-29T08:52:14.4743128Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-29T08:52:14.4743402Z   MISE_YES: 1
+2026-12-29T08:52:14.4743579Z ##[endgroup]
+2026-12-29T08:52:14.6020082Z (node:2784) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-29T08:52:14.6020926Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-29T08:52:14.9012794Z Cache hit for: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:52:14.9131716Z (node:2784) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-29T08:52:15.8331350Z Received 34233404 of 34233404 (100.0%), 45.4 MBs/sec
+2026-12-29T08:52:15.8335814Z Cache Size: ~33 MB (34233404 B)
+2026-12-29T08:52:15.8375843Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/a700cd3d-6133-4b36-b872-34acd93a1bec/cache.tzst -P -C D:/a/ziggy/ziggy --force-local --use-compress-program "zstd -d"
+2026-12-29T08:52:16.2141064Z Cache restored successfully
+2026-12-29T08:52:16.2278203Z Cache restored from key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+2026-12-29T08:52:16.2550575Z ##[group]Run file=packages/ziggy/native/windows/src/lib/native-app.zig
+2026-12-29T08:52:16.2551197Z [36;1mfile=packages/ziggy/native/windows/src/lib/native-app.zig[0m
+2026-12-29T08:52:16.2551839Z [36;1msed -i 's/{\\"type\\":\\"keyDown\\",\\"commands\\":\[\\"paste\\"\]}/{\\"type\\":\\"rawKeyDown\\",\\"commands\\":[\\"paste\\"]}/' "$file"[0m
+2026-12-29T08:52:16.2552475Z [36;1mecho "EVENT $(grep -F '\"commands\":[\"paste\"]' "$file")"[0m
+2026-12-29T08:52:16.2552915Z [36;1mecho "EVENT changed lines: $(git diff --numstat -- "$file")"[0m
+2026-12-29T08:52:16.2553278Z [36;1mcd apps/ziggy-test-app[0m
+2026-12-29T08:52:16.2553703Z [36;1mbun run build:windows --prefix "$(cygpath -m "$GITHUB_WORKSPACE")/experiment-build/app"[0m
+2026-12-29T08:52:16.2581024Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:52:16.2581425Z env:
+2026-12-29T08:52:16.2581610Z   MISE_DATA_DIR: D:\mise
+2026-12-29T08:52:16.2581876Z   MISE_LOG_LEVEL: info
+2026-12-29T08:52:16.2582116Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-29T08:52:16.2582397Z   MISE_YES: 1
+2026-12-29T08:52:16.2582575Z ##[endgroup]
+2026-12-29T08:52:16.3861402Z EVENT         std.unicode.utf8ToUtf16LeStringLiteral("{\"type\":\"rawKeyDown\",\"commands\":[\"paste\"]}"),
+2026-12-29T08:52:16.4175392Z warning: in the working copy of 'packages/ziggy/native/windows/src/lib/native-app.zig', LF will be replaced by CRLF the next time Git touches it
+2026-12-29T08:52:16.4379428Z EVENT changed lines: 1	1	packages/ziggy/native/windows/src/lib/native-app.zig
+2026-12-29T08:52:16.4869565Z $ bash ./scripts/build-windows.sh --prefix D:/a/ziggy/ziggy/experiment-build/app
+2026-12-29T08:52:16.7461417Z $ bash ./scripts/bundle-ui.sh
+2026-12-29T08:52:18.3851973Z [36mvite v5.4.21 [32mbuilding for production...[36m[39m
+2026-12-29T08:52:18.4764919Z transforming...
+2026-12-29T08:52:18.6350086Z [32m✓[39m 12 modules transformed.
+2026-12-29T08:52:18.6855377Z rendering chunks...
+2026-12-29T08:52:18.6916845Z computing gzip size...
+2026-12-29T08:52:18.7342890Z [2m../dist-build.mvVHsv/[22m[32mindex.html      [39m[1m[2m 7.96 kB[22m[1m[22m[2m │ gzip: 2.28 kB[22m
+2026-12-29T08:52:18.7344730Z [2m../dist-build.mvVHsv/[22m[36massets/main.js  [39m[1m[2m33.86 kB[22m[1m[22m[2m │ gzip: 8.11 kB[22m
+2026-12-29T08:52:18.7349429Z [32m✓ built in 320ms[39m
+2026-12-29T08:53:01.3074497Z Built into D:/a/ziggy/ziggy/experiment-build/app/ziggy-test-app
+2026-12-29T08:53:01.3469453Z ##[group]Run export ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/experiment-build/app"
+2026-12-29T08:53:01.3470175Z [36;1mexport ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/experiment-build/app"[0m
+2026-12-29T08:53:01.3471043Z [36;1mpowershell -NoProfile -Command "'WEBVIEW2 ' + (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv"[0m
+2026-12-29T08:53:01.3471780Z [36;1mfailures=0[0m
+2026-12-29T08:53:01.3472012Z [36;1mfor run in 1 2 3; do[0m
+2026-12-29T08:53:01.3472329Z [36;1m    echo "=== run $run with rawKeyDown"[0m
+2026-12-29T08:53:01.3472758Z [36;1m    bash smoke-tests/run.sh windows 13-menu-edit || failures=$((failures + 1))[0m
+2026-12-29T08:53:01.3473162Z [36;1mdone[0m
+2026-12-29T08:53:01.3473461Z [36;1mecho "RESULT rawKeyDown: $failures of 3 runs failed"[0m
+2026-12-29T08:53:01.3473821Z [36;1m[ "$failures" -eq 0 ][0m
+2026-12-29T08:53:01.3488534Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-29T08:53:01.3488942Z env:
+2026-12-29T08:53:01.3489134Z   MISE_DATA_DIR: D:\mise
+2026-12-29T08:53:01.3489353Z   MISE_LOG_LEVEL: info
+2026-12-29T08:53:01.3489596Z   MISE_TRUSTED_CONFIG_PATHS: D:\a\ziggy\ziggy
+2026-12-29T08:53:01.3489864Z   MISE_YES: 1
+2026-12-29T08:53:01.3490045Z ##[endgroup]
+2026-12-29T08:53:04.2577262Z WEBVIEW2 131.0.2903.86
+2026-12-29T08:53:04.2940777Z === run 1 with rawKeyDown
+2026-12-29T08:53:04.5088624Z Building the test app for windows...
+2026-12-29T08:53:05.5593546Z --- 13-menu-edit
+2026-12-29T08:53:14.5782701Z PASSED: 13-menu-edit
+2026-12-29T08:53:15.0154739Z Passed 1, failed 0.
+2026-12-29T08:53:15.1472884Z === run 2 with rawKeyDown
+2026-12-29T08:53:15.3526701Z Building the test app for windows...
+2026-12-29T08:53:16.3592170Z --- 13-menu-edit
+2026-12-29T08:53:20.2727160Z PASSED: 13-menu-edit
+2026-12-29T08:53:20.7257030Z Passed 1, failed 0.
+2026-12-29T08:53:20.8274679Z === run 3 with rawKeyDown
+2026-12-29T08:53:21.0356403Z Building the test app for windows...
+2026-12-29T08:53:22.0619166Z --- 13-menu-edit
+2026-12-29T08:53:25.9121063Z PASSED: 13-menu-edit
+2026-12-29T08:53:26.3540595Z Passed 1, failed 0.
+2026-12-29T08:53:26.4555502Z RESULT rawKeyDown: 0 of 3 runs failed
+2026-12-29T08:53:27.2069463Z Post job cleanup.
+2026-12-29T08:53:27.4620488Z Post job cleanup.
+2026-12-29T08:53:27.7009000Z Post job cleanup.
+2026-12-29T08:53:27.8952088Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-29T08:53:27.9217271Z git version 2.56.1.windows.2
+2026-12-29T08:53:27.9280815Z Temporarily overriding HOME='D:\a\_temp\e3cbf991-00a7-4188-8aa1-d26a0a4fb638' before making global git config changes
+2026-12-29T08:53:27.9282077Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-29T08:53:27.9292943Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\ziggy\ziggy
+2026-12-29T08:53:27.9612491Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-29T08:53:27.9903352Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-29T08:53:28.4788577Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-29T08:53:28.5047812Z http.https://github.com/.extraheader
+2026-12-29T08:53:28.5085369Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+2026-12-29T08:53:28.5381297Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-29T08:53:29.0247534Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-29T08:53:29.0547829Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-29T08:53:29.5599049Z Cleaning up orphan processes
+2026-12-29T08:53:29.5772340Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache/restore@v4, actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
