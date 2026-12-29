@@ -168,7 +168,7 @@ pub const FakeNativeApp = struct {
     //
     // The configuration to give a core: every call the native app can be made is given its result by the fake UI thread.
     //
-    pub fn config(self: *FakeNativeApp, worker_threads: u32, max_children: u32) types.ZiggyConfig {
+    pub fn config(self: *FakeNativeApp, worker_threads: u32) types.ZiggyConfig {
         return .{
             .wake_data = null,
             .wake = wake,
@@ -183,7 +183,6 @@ pub const FakeNativeApp = struct {
             .has_key_press = true,
             .has_new_window = true,
             .worker_threads = worker_threads,
-            .max_concurrent_child_tasks = max_children,
             .app_url_prefix = "file:///app/dist/",
             .data_dir = &self.data_dir_path,
             .test_mode = false,

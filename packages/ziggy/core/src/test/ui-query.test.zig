@@ -55,7 +55,7 @@ test "the query the app makes is passed through unread, with a terminator" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_query);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), app_with_query);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const query = try native_app.uiQuery(std.testing.allocator);
     defer std.testing.allocator.free(query);
@@ -67,7 +67,7 @@ test "the app is told whether the test mode switch is on" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     // The switch is read from the configuration. The remote control connection starts only when remote_control is set as well.
     config.test_mode = true;
     try native_app.start(std.testing.io, std.testing.allocator, config, app_with_query);
@@ -104,7 +104,7 @@ test "a second query runs the app's function again" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_counting_queries);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), app_counting_queries);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const first = try native_app.uiQuery(std.testing.allocator);
     defer std.testing.allocator.free(first);
@@ -118,7 +118,7 @@ test "a query the app fails to make is an error, not an empty query" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_failing_query);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), app_with_failing_query);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     // The app's error is named in what is printed; the native app is given no query at all.
     try std.testing.expectError(error.UiQueryFailed, native_app.uiQuery(std.testing.allocator));

@@ -44,6 +44,11 @@ pub const app = ziggy.core.App(.{
         .@"pick-file" = handlers.pickFileHandler,
         .@"read-config" = handlers.readConfigTaskHandler,
     },
+    // Neither is a default, so the describe-self tests show the limits come from here.
+    .child_tasks_max = .{
+        .desktop = 4,
+        .mobile = 3,
+    },
     .on_task_end = handlers.onTaskEnd,
     .on_task_event = handlers.onTaskEvent,
     .menu = handlers.menu,

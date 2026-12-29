@@ -453,5 +453,7 @@ pub const app = registered: {
 // Starts a core on the fake native app, with the test thread's Io and allocator. The test stops it with `native_app.stop`.
 //
 pub fn createCore(native_app: *FakeNativeApp, worker_threads: u32, max_children: u32) !void {
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(worker_threads, max_children), app);
+    var limited_app = app;
+    limited_app.child_tasks_max.desktop = max_children;
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(worker_threads), limited_app);
 }

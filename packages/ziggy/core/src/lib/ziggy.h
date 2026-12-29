@@ -56,8 +56,6 @@ typedef struct ziggy_config {
     bool has_new_window;
     // The number of worker threads.
     uint32_t worker_threads;
-    // The limit on child tasks in flight for any one parent task.
-    uint32_t max_concurrent_child_tasks;
     // The URL prefix of the app's own bundled frontend, such as "ziggy-app://app/" or "https://ziggy-app.invalid/", the address the native app serves the frontend from (NUL terminated).
     const char *app_url_prefix;
     // The app's private data directory (NUL terminated).

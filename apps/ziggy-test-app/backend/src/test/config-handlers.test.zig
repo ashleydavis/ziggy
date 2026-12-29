@@ -25,7 +25,7 @@ fn startApp(native_app: *FakeNativeApp, allocator: std.mem.Allocator, value: ?[]
     if (value) |found| {
         try ziggy.config_state.config.set(allocator, std.testing.io, config_path, "test.value", found);
     }
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), template.app);
 }
 
 test "the read-config message replies with the config file's value, and null when it is absent" {

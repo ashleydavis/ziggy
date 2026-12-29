@@ -75,7 +75,7 @@ test "a task and a queue handler see the config and state paths" {
     try environ_map.put(state_key, state_dir);
     ziggy.utils.process_env.setEnvironMap(&environ_map);
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), registered);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), registered);
     defer native_app.stop(std.testing.io, std.testing.allocator);
 
     const config_path = try std.fs.path.join(allocator, &.{ config_dir, "config.toml" });
@@ -554,7 +554,7 @@ test "a hold keeps the app running with no task, and the native app is told to s
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(3, 2), hold_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(3), hold_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     hold(&native_app, true);
     const held = try keepAliveCalls(&native_app, 1);
@@ -631,7 +631,7 @@ test "a task has the native app do something only the platform can do, and gets 
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), native_call_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), native_call_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     native_app.sendMessage(std.testing.allocator, "{\"kind\":\"system\",\"name\":\"add-task\",\"data\":{\"taskId\":\"h1\",\"taskType\":\"native-call\",\"source\":\"src\",\"data\":{\"method\":\"exportFile\"},\"priority\":\"background\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"outputs\":{\"method\":\"exportFile\",\"request\":{\"key\":\"value\"}}");
@@ -646,7 +646,7 @@ test "a task is told why the native app could not do the native call" {
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), native_call_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), native_call_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     native_app.sendMessage(std.testing.allocator, "{\"kind\":\"system\",\"name\":\"add-task\",\"data\":{\"taskId\":\"h2\",\"taskType\":\"native-call\",\"source\":\"src\",\"data\":{\"method\":\"fail\"},\"priority\":\"background\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"outputs\":{\"failedBecause\":\"The mobile refused.\"}");
@@ -661,7 +661,7 @@ test "a task on a platform with no native call callback gets NativeCallMissing" 
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_native_call = false;
     try native_app.start(std.testing.io, std.testing.allocator, config, native_call_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -697,7 +697,7 @@ test "a task's native caller reaches the native app through the native call call
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), native_call_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), native_call_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     native_app.sendMessage(std.testing.allocator, "{\"kind\":\"system\",\"name\":\"add-task\",\"data\":{\"taskId\":\"r1\",\"taskType\":\"native-caller\",\"source\":\"src\",\"data\":null,\"priority\":\"background\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"outputs\":{\"method\":\"shareFile\",\"request\":{\"name\":\"a.jpg\"}}");
@@ -712,7 +712,7 @@ test "a task has no native caller when the native app gave no native call callba
     };
     var native_call_app = test_app.app;
     native_call_app.tasks = &native_call_tasks;
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_native_call = false;
     try native_app.start(std.testing.io, std.testing.allocator, config, native_call_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -724,7 +724,7 @@ test "a dialog the native app could not show fails the task with NativeCallFaile
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), test_app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     native_app.setResult(std.testing.io, std.testing.allocator, "pick-paths", false, "The dialog could not be shown.");
     native_app.sendMessage(std.testing.allocator, "{\"kind\":\"system\",\"name\":\"add-task\",\"data\":{\"taskId\":\"p1\",\"taskType\":\"pick-open\",\"source\":\"src\",\"data\":null,\"priority\":\"background\"}}");
@@ -855,7 +855,7 @@ test "a task's data is parsed into its payload type and its result turned into J
     };
     var greet_app = test_app.app;
     greet_app.tasks = &greet_tasks;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), greet_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), greet_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try addTask(&native_app, "g1", "greet", "src", "{\"name\":\"Ada\",\"unknown\":1}", "background");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"taskId\":\"g1\",\"status\":\"succeeded\",\"outputs\":{\"greeting\":\"Hello Ada from g1 of src\"}");

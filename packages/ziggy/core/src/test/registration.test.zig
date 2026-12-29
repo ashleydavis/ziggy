@@ -103,7 +103,7 @@ test "an app message the app declares is handled, and a name it does not declare
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), declared_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), declared_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"name\":\"undeclared\",\"data\":{\"word\":\"hi\"}}");
     try expectLastMessage(&native_app, "{\"id\":1,\"ok\":false,\"error\":\"UnknownMessageName\"}");
@@ -115,7 +115,7 @@ test "an app message declared under a system message's name is an app message, a
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), declared_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), declared_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"name\":\"get-platform\",\"data\":{\"word\":\"app\"}}");
     try expectLastMessage(&native_app, "{\"id\":1,\"ok\":true,\"data\":{\"from\":\"late\",\"word\":\"app\"}}");
@@ -128,7 +128,7 @@ test "a system message is never handled as an app message, and an app message ne
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), declared_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), declared_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"late\",\"data\":{\"word\":\"hi\"}}");
     try expectLastMessage(&native_app, "{\"id\":1,\"ok\":false,\"error\":\"UnknownSystemMessage\"}");
@@ -140,7 +140,7 @@ test "a task type the app declares can be queued, and one it does not declare fa
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), declared_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), declared_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"name\":\"add-task\",\"data\":{\"taskId\":\"before\",\"taskType\":\"undeclared-task\",\"source\":\"s\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"taskId\":\"before\",\"result\":{\"taskId\":\"before\",\"status\":\"failed\",\"error\":{\"message\":\"UnknownTaskType\"}");
@@ -152,7 +152,7 @@ test "every system message of Ziggy's parts is handled, the remote control ones 
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), declared_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), declared_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     for ([_][]const u8{ "add-task", "cancel-tasks", "get-platform", "menu-action", "run-action", "list-actions", "list-shortcuts", "new-window", "get-dropped-paths", "frontend-ready", "splash-fading" }) |name| {
         try std.testing.expect(try systemHas(&native_app, name));

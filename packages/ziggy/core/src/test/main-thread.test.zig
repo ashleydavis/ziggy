@@ -220,7 +220,7 @@ test "sendMessage passes the message on and returns before its handler has run" 
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), main_thread_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), main_thread_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     var message_buffer: [512]u8 = undefined;
     native_app.sendMessage(std.testing.allocator, try std.fmt.bufPrint(&message_buffer, "{{\"kind\":\"app\",\"id\":1,\"name\":\"wait-for-release\",\"data\":\"{s}\"}}", .{release_path}));
@@ -237,7 +237,7 @@ test "a message's handler and a timer run on the core's main thread, which is no
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), main_thread_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), main_thread_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"name\":\"which-thread\"}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"timerThread\":");
@@ -251,7 +251,7 @@ test "a timeout runs once after its time, and one cleared before then never runs
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), main_thread_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), main_thread_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"name\":\"set-timeout\",\"data\":20}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"timeout\":\"fired\"}");
@@ -267,7 +267,7 @@ test "an interval runs every time its time passes until it is cleared" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), main_thread_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), main_thread_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"name\":\"set-interval\",\"data\":10}");
     const id = (try numberAfter(&native_app, "{\"id\":1,\"ok\":true,\"data\":")).?;
@@ -391,7 +391,7 @@ test "destroying a core with tasks still running stops the main thread, every wo
     native_app.init();
     var native_app_released = false;
     defer if (!native_app_released) native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(3, 2);
+    var config = native_app.config(3);
     config.test_mode = true;
     config.remote_control = server.address();
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
@@ -493,7 +493,7 @@ test "the handler services give the app's config and state paths" {
     try environ_map.put(state_key, state_dir);
     ziggy.utils.process_env.setEnvironMap(&environ_map);
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), paths_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), paths_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
 
     const config_path = try std.fs.path.join(allocator, &.{ config_dir, "config.toml" });

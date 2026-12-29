@@ -102,7 +102,7 @@ test "a message with no name, an empty name or a name that is not a string is re
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     var recording_app = test_app.app;
     recording_app.messages = recording.messages;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), recording_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), recording_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"data\":null}");
     try expectLastMessage(&native_app, "{\"id\":1,\"ok\":false,\"error\":\"MissingMessageName\"}");
@@ -204,7 +204,7 @@ test "system messages are handled by Ziggy and never reach the app, even when th
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     var recording_app = test_app.app;
     recording_app.messages = recording.messages;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), recording_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), recording_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"get-platform\",\"data\":null}");
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":2,\"name\":\"add-task\",\"data\":{\"taskId\":\"t1\",\"taskType\":\"quick\",\"source\":\"own\",\"data\":null}}");
@@ -228,7 +228,7 @@ test "an app message reaches the app's handler and never a system handler, even 
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     var recording_app = test_app.app;
     recording_app.messages = recording.messages;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), recording_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), recording_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"name\":\"get-platform\",\"data\":null}");
     try expectLastMessage(&native_app, "{\"id\":1,\"ok\":true,\"data\":null}");
@@ -245,7 +245,7 @@ test "a message with no kind, or a kind that is neither app nor system, is refus
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     var recording_app = test_app.app;
     recording_app.messages = recording.messages;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), recording_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), recording_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const refused = [_][]const u8{
         "{\"id\":1,\"name\":\"echo\",\"data\":null}",
@@ -381,7 +381,7 @@ test "create without a wake callback fails" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.wake = null;
     try std.testing.expectError(error.WakeCallbackMissing, native_app.start(std.testing.io, std.testing.allocator, config, test_app.app));
 }
@@ -478,7 +478,7 @@ test "a run-action message naming a standard action of the menu has a desktop's 
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_native_call = false;
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -493,7 +493,7 @@ test "a run-action message naming an unknown name, or a standard action the menu
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_native_call = false;
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -511,7 +511,7 @@ test "a run-action message naming a standard action fails with StandardActionUna
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     // A mobile's core.
-    var mobile_config = native_app.config(1, 1);
+    var mobile_config = native_app.config(1);
     mobile_config.is_mobile = true;
     try native_app.start(std.testing.io, std.testing.allocator, mobile_config, test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -521,7 +521,7 @@ test "a run-action message naming a standard action fails with StandardActionUna
     var desktop: FakeNativeApp = undefined;
     desktop.init();
     defer desktop.deinit(std.testing.io, std.testing.allocator);
-    var config = desktop.config(1, 1);
+    var config = desktop.config(1);
     config.has_native_call = false;
     config.has_menu_action = false;
     try desktop.start(std.testing.io, std.testing.allocator, config, test_app.app);
@@ -535,7 +535,7 @@ test "a list-actions message answers every action and standard item with its lab
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     // A desktop app that does its own native calls, as Photosphere's does, still lists its shortcuts.
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_native_call = true;
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -559,7 +559,7 @@ test "a list-actions message on a mobile answers no shortcuts" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.is_mobile = true;
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -574,7 +574,7 @@ test "a list-shortcuts message answers every shortcut of the menu and the action
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     // A desktop app that does its own native calls still gets its shortcuts.
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_native_call = true;
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -603,7 +603,7 @@ test "a list-shortcuts message on a mobile answers none" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.is_mobile = true;
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -628,7 +628,7 @@ test "a new-window answer that is not a process id fails with the text the nativ
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), test_app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     native_app.setResult(std.testing.io, std.testing.allocator, "new-window", true, "0");
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"new-window\",\"data\":{\"arguments\":[]}}");
@@ -642,7 +642,7 @@ test "a failed new-window call fails with the native app's reason" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), test_app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     native_app.setResult(std.testing.io, std.testing.allocator, "new-window", false, "StartFailed");
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"new-window\",\"data\":{\"arguments\":[]}}");
@@ -653,7 +653,7 @@ test "a new-window message to a native app without the call fails with NewWindow
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_new_window = false;
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -758,7 +758,7 @@ test "a dialog with no callback from the native app is an error reply naming wha
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(2, 1);
+    var config = native_app.config(2);
     config.has_pick_paths = false;
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -855,7 +855,7 @@ test "the handler services reach the native app's quit and menu action callbacks
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     // The data directory is only reported, never written to, by this app.
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.data_dir = "/tmp";
     config.is_mobile = true;
     try native_app.start(std.testing.io, std.testing.allocator, config, native_services_app);
@@ -872,7 +872,7 @@ test "the handler services report a desktop's native app, which has no native ca
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_native_call = false;
     config.has_quit = false;
     config.has_menu_action = false;
@@ -955,7 +955,7 @@ test "a thread of the app's own sends the frontend events and makes native calls
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), callbacks_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), callbacks_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"name\":\"native-callbacks\"}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"data\":{\"from\":\"a thread of the app's own\"}}");
@@ -966,7 +966,7 @@ test "the native callbacks of a native app with no native call callback have no 
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_native_call = false;
     try native_app.start(std.testing.io, std.testing.allocator, config, callbacks_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -978,7 +978,7 @@ test "a message handler's fail_with text is the text of its error reply" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), test_app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":4,\"name\":\"fail-with\"}");
     const reply = try lastMessage(&native_app);
@@ -990,7 +990,7 @@ test "a message handler that fails without fail_with text is replied to by the e
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), test_app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":5,\"name\":\"fail\"}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"id\":5,\"ok\":false,\"error\":\"HandlerFailed\"}");
@@ -1000,7 +1000,7 @@ test "fail_with text from a message that failed or succeeded never reaches the n
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), test_app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"name\":\"fail-with\"}");
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":2,\"name\":\"fail\"}");
@@ -1015,7 +1015,7 @@ test "a task's fail_with text is the text of a failed request task's error reply
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), test_app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":6,\"name\":\"fail-with-request\"}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"id\":6,\"ok\":false,\"error\":\"the task failed because \\\"the test\\\" chose to, at C:\\\\dir\"}");
@@ -1025,7 +1025,7 @@ test "a task that fails without fail_with text is replied to by the error's name
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), test_app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":7,\"name\":\"fail-request\"}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"id\":7,\"ok\":false,\"error\":\"TestFailure\"}");
@@ -1067,7 +1067,7 @@ test "an app observes the end of a task and the events it sent" {
     var observed_app = test_app.app;
     observed_app.on_task_end = recordTaskEnd;
     observed_app.on_task_event = recordTaskEvent;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), observed_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), observed_app);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"name\":\"add-task\",\"data\":{\"taskId\":\"t1\",\"taskType\":\"quick\",\"source\":\"src\",\"data\":{\"a\":1},\"priority\":\"background\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"observedEnd\":\"t1|quick|src|{\\\"a\\\":1}|succeeded\"}");
     // Stopping the core waits for the workers, so every observer call has been made before the counts are read.
@@ -1103,7 +1103,7 @@ test "an app's on_destroy is called before tasks stop, while a task can still be
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     var destroyed_app = test_app.app;
     destroyed_app.on_destroy = recordDestroyPhase;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), destroyed_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), destroyed_app);
     native_app.stop(std.testing.io, std.testing.allocator);
     const before = native_app.indexOfContaining(std.testing.io, std.testing.allocator, "{\"destroyPhase\":\"before_tasks_stop|accepted\"}") orelse return error.BeforeTasksStopNotCalled;
     const after = native_app.indexOfContaining(std.testing.io, std.testing.allocator, "{\"destroyPhase\":\"after_tasks_stopped|ShuttingDown\"}") orelse return error.AfterTasksStoppedNotCalled;
@@ -1128,7 +1128,7 @@ test "an app's on_create is called once while the core is created, when a task c
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     var created_app = test_app.app;
     created_app.on_create = recordCreate;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), created_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), created_app);
     try std.testing.expectEqual(@as(usize, 1), native_app.countContaining(std.testing.io, std.testing.allocator, "{\"created\":true}"));
     native_app.stop(std.testing.io, std.testing.allocator);
     try std.testing.expectEqual(@as(usize, 1), native_app.countContaining(std.testing.io, std.testing.allocator, "{\"created\":true}"));
@@ -1150,7 +1150,7 @@ test "an app's on_create runs on the core's main thread, not on the thread that 
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     var thread_app = test_app.app;
     thread_app.on_create = recordCreateThread;
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), thread_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), thread_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     var expected_buffer: [64]u8 = undefined;
     const on_this_thread = try std.fmt.bufPrint(&expected_buffer, "{{\"createdOnThread\":{d}}}", .{std.Thread.getCurrentId()});
@@ -1177,7 +1177,7 @@ test "an app's on_create that fails makes the core's create fail with its error,
     var failing_app = test_app.app;
     failing_app.on_create = failCreate;
     // The testing allocator fails the test if anything the core made is left unreleased.
-    try std.testing.expectError(error.AppCouldNotStart, native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), failing_app));
+    try std.testing.expectError(error.AppCouldNotStart, native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), failing_app));
 }
 
 //
@@ -1258,7 +1258,7 @@ test "get-config, set-config, get-state and set-state round trip through top-lev
     defer map.deinit();
     const allocator = std.testing.allocator;
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), files_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), files_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
 
     try sendSystem(&native_app, 1, "set-config", "{\"path\":\"top\",\"value\":\"blue\"}");
@@ -1307,7 +1307,7 @@ test "get-config-problem reports a bad line, set-config refuses the file and log
     const bad = "top = \"blue\"\noops = = 1\n";
     try std.Io.Dir.cwd().writeFile(std.testing.io, .{ .sub_path = config_path, .data = bad });
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), files_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), files_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
 
     try sendSystem(&native_app, 1, "get-config-problem", "null");
@@ -1365,7 +1365,7 @@ test "the start-up log names a missing state file and an unreadable one" {
     defer map.deinit();
     const allocator = std.testing.allocator;
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), files_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), files_app);
     native_app.stop(std.testing.io, std.testing.allocator);
     const logs_dir = try std.fs.path.join(allocator, &.{ std.mem.sliceTo(&native_app.data_dir_path, 0), "logs" });
     defer allocator.free(logs_dir);
@@ -1375,7 +1375,7 @@ test "the start-up log names a missing state file and an unreadable one" {
     defer allocator.free(state_path);
     try std.Io.Dir.cwd().createDirPath(std.testing.io, directories.state_dir);
     try std.Io.Dir.cwd().writeFile(std.testing.io, .{ .sub_path = state_path, .data = "not json" });
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), files_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), files_app);
     native_app.stop(std.testing.io, std.testing.allocator);
     try expectLogLine(allocator, logs_dir, "could not be read (it is not JSON");
 }
@@ -1411,7 +1411,7 @@ test "set-config with theme writes the config file, sends config-changed and sen
     defer map.deinit();
     const allocator = std.testing.allocator;
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), files_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), files_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try sendSystem(&native_app, 1, "set-config", "{\"path\":\"theme\",\"value\":\"dark\"}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"name\":\"config-changed\",\"data\":{\"path\":\"theme\",\"value\":\"dark\"}}");
@@ -1445,7 +1445,7 @@ test "set-config with theme in a core started with --theme dark applies the valu
     for (arguments, 0..) |argument, index| {
         pointers[index] = argument.ptr;
     }
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.arg_count = arguments.len;
     config.args = &pointers;
     try native_app.start(std.testing.io, std.testing.allocator, config, files_app);
@@ -1490,7 +1490,7 @@ test "set-config with theme in a bad config file fails with ConfigFileInvalid an
     const bad = "theme = \"dark\"\noops = = 1\n";
     try std.Io.Dir.cwd().writeFile(std.testing.io, .{ .sub_path = config_path, .data = bad });
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), files_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), files_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try sendSystem(&native_app, 1, "set-config", "{\"path\":\"theme\",\"value\":\"light\"}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"id\":1,\"ok\":false,\"error\":\"ConfigFileInvalid\"}");
@@ -1512,7 +1512,7 @@ test "get-system-theme answers the operating system's theme whatever the setting
     defer freeFileDirectories(directories);
     defer map.deinit();
 
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.system_theme = 0;
     try native_app.start(std.testing.io, std.testing.allocator, config, files_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -1539,7 +1539,7 @@ test "system-theme sends the native call when the theme changes and none when it
     defer freeFileDirectories(directories);
     defer map.deinit();
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), files_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), files_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try sendSystem(&native_app, 1, "system-theme", "\"dark\"");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"id\":1,\"ok\":true,\"data\":null}");
@@ -1555,7 +1555,7 @@ test "system-theme sends the native call when the theme changes and none when it
     for (light_arguments, 0..) |argument, index| {
         light_pointers[index] = argument.ptr;
     }
-    var light_config = native_app.config(1, 1);
+    var light_config = native_app.config(1);
     light_config.arg_count = light_arguments.len;
     light_config.args = &light_pointers;
     native_app.stop(std.testing.io, std.testing.allocator);

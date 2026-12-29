@@ -44,6 +44,7 @@ The fields of `ziggy.core.App`:
 | `menu` | Yes | The desktop menu, a `[]const ziggy.menu.Menu`, `&.{}` for none. See [Menus](menus.md). |
 | `actions` | No | The app's actions, a `[]const ziggy.action.Action`. Optional. Each is a named piece of the app's functionality with its handler in the frontend. See [Actions](actions.md). |
 | `backgrounds` | No | The window's background colours for each theme, a `ziggy.theme.Backgrounds`. The default is white in the light theme and black in the dark one. See [Theme](theme.md). |
+| `child_tasks_max` | No | How many child tasks one task may have queued or running at once, on desktop and on mobile: `.{ .desktop = 100, .mobile = 2 }`. The default is 10 on desktop and 2 on mobile, and each must be at least 1. See [Tasks](tasks.md). |
 | `ui_files` | Yes | The files of the app's built frontend, `&ui.files` from the `ui-files` module the build makes. |
 | `ui_query` | No | A function that gives the query the native app adds to the frontend's address, so the frontend's first render already holds what the backend tells it at start-up. |
 | `on_task_end`, `on_task_event` | No | Functions told of every task that ends and every event a task sends. The task's data they are given is freed when they return, so an app that keeps any of it copies it into an allocator of its own. |

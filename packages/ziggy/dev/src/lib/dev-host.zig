@@ -471,7 +471,6 @@ fn createCore(dev_host: *DevHost, allocator: std.mem.Allocator) !void {
     config.has_os_version = true;
     config.has_pick_paths = builtin.os.tag == .linux;
     config.worker_threads = @intCast(std.Thread.getCpuCount() catch 4);
-    config.max_concurrent_child_tasks = 10;
     config.app_url_prefix = app_url_prefix.ptr;
     config.data_dir = data_dir.ptr;
     if (remote_control) |address| {

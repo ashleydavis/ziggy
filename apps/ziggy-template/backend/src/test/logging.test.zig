@@ -21,7 +21,7 @@ test "the template writes its two log files in its data directory, with its head
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(2, 2);
+    var config = native_app.config(2);
     config.data_dir = data_dir.ptr;
     try native_app.start(std.testing.io, std.testing.allocator, config, app.app);
     console_log.info("not on the template's main thread");

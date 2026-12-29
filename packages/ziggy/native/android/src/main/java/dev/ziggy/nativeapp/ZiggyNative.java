@@ -12,7 +12,6 @@ final class ZiggyNative {
     static native long create(
         ZiggyNativeCalls nativeCalls,
         int workerThreads,
-        int maxConcurrentChildTasks,
         String appUrlPrefix,
         String dataDir,
         String remoteControl,

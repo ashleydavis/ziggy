@@ -48,7 +48,7 @@ const Client = struct {
 // Starts a core in test mode connected to the server, and waits for the server to see the connection.
 //
 fn startControlledCore(native_app: *FakeNativeApp, server: *RemoteControlServer) !void {
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.test_mode = true;
     config.remote_control = server.address();
     try native_app.start(std.testing.io, std.testing.allocator, config, test_app.app);
@@ -74,7 +74,7 @@ test "an app's on_create that fails in test mode stops the remote control connec
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.test_mode = true;
     config.remote_control = server.address();
     var failing_app = test_app.app;
@@ -177,7 +177,7 @@ test "a core started without a remote control address does not connect" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), test_app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), test_app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     // A remote control connection is made before the core's start returns, so one that has not come by now never will.
     try std.testing.expect(!server.hasEventWithin(300));
@@ -193,7 +193,7 @@ test "a refused connection fails the core's start" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.test_mode = true;
     config.remote_control = address.ptr;
     // The testing allocator fails the test if the connection thread's queue is left unreleased.
@@ -204,7 +204,7 @@ test "an address with no port fails the core's start" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.test_mode = true;
     config.remote_control = "127.0.0.1";
     try std.testing.expectError(error.RemoteControlConnectFailed, native_app.start(std.testing.io, std.testing.allocator, config, test_app.app));
@@ -379,7 +379,7 @@ test "the menu command on a native app with no menu callback reports what is mis
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.test_mode = true;
     config.remote_control = server.address();
     config.has_menu_action = false;
@@ -539,7 +539,7 @@ test "the screenshot command on a native app with no screenshot callback reports
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.test_mode = true;
     config.remote_control = server.address();
     config.has_screenshot = false;
@@ -635,7 +635,7 @@ test "the press-key command on a native app with no key press callback reports w
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.test_mode = true;
     config.remote_control = server.address();
     config.has_key_press = false;
@@ -682,7 +682,7 @@ test "the quit command on a native app with no quit callback reports what is mis
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.test_mode = true;
     config.remote_control = server.address();
     config.has_quit = false;

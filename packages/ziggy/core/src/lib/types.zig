@@ -79,8 +79,6 @@ pub const ZiggyConfig = extern struct {
     has_new_window: bool,
     // The number of worker threads.
     worker_threads: u32,
-    // The limit on child tasks in flight for any one parent task.
-    max_concurrent_child_tasks: u32,
     // The URL prefix of the app's own bundled frontend, such as "ziggy-app://app/" or "https://ziggy-app.invalid/", the address the native app serves the frontend from (NUL terminated).
     app_url_prefix: [*:0]const u8,
     // The app's private data directory (NUL terminated).

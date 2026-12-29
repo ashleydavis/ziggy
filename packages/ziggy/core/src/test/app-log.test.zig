@@ -220,7 +220,7 @@ test "an app with a name has its two log files in the logs directory of its data
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     ziggy.utils.process_env.setEnvironMap(&environ_map);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), logged_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), logged_app);
     native_app.stop(std.testing.io, std.testing.allocator);
     const logs_dir = try std.fs.path.join(std.testing.allocator, &.{ std.mem.sliceTo(&native_app.data_dir_path, 0), "logs" });
     defer std.testing.allocator.free(logs_dir);
@@ -248,7 +248,7 @@ test "a new-window message writes the started window's process id to the log at 
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     ziggy.utils.process_env.setEnvironMap(&environ_map);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), logged_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), logged_app);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"new-window\",\"data\":{\"arguments\":[]}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"id\":1,\"ok\":true,\"data\":{}}");
     native_app.stop(std.testing.io, std.testing.allocator);
@@ -273,7 +273,7 @@ test "an app's log files go in the logs directory of the directory <NAME>_LOG_DI
     defer environ_map.deinit();
     try environ_map.put("LOGGED_APP_LOG_DIR", elsewhere);
     ziggy.utils.process_env.setEnvironMap(&environ_map);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), logged_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), logged_app);
     native_app.stop(std.testing.io, std.testing.allocator);
     const logs_dir = try std.fs.path.join(std.testing.allocator, &.{ elsewhere, "logs" });
     defer std.testing.allocator.free(logs_dir);
@@ -294,7 +294,7 @@ test "configureLog turns on the verbose lines of an app's file log once, and a s
     const previous = ziggy.utils.process_env.getEnvironMap();
     defer ziggy.utils.process_env.setEnvironMap(previous);
     ziggy.utils.process_env.setEnvironMap(&environ_map);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), configured_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), configured_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"verboseBefore\":false,\"verboseAfter\":true,\"verboseAfterSecond\":true,\"second\":\"LogAlreadyConfigured\"");
 }
@@ -303,7 +303,7 @@ test "configureLog turns on the verbose lines of the console log of an app with 
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), configured_unnamed_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), configured_unnamed_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"verboseBefore\":false,\"verboseAfter\":true,\"verboseAfterSecond\":true,\"second\":\"LogAlreadyConfigured\"");
 }
@@ -320,13 +320,13 @@ test "an app is given the native app's command-line arguments, and none when the
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
     const args = [_][*:0]const u8{ "--verbose", "-geometry=800x600" };
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.arg_count = args.len;
     config.args = &args;
     try native_app.start(std.testing.io, std.testing.allocator, config, arguments_app);
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"arguments\":[\"--verbose\",\"-geometry=800x600\"]}");
     native_app.stop(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), arguments_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), arguments_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"arguments\":[]}");
 }
@@ -335,7 +335,7 @@ test "an app with no name has no log files" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), unnamed_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), unnamed_app);
     native_app.stop(std.testing.io, std.testing.allocator);
     const logs_dir = try std.fs.path.join(std.testing.allocator, &.{ std.mem.sliceTo(&native_app.data_dir_path, 0), "logs" });
     defer std.testing.allocator.free(logs_dir);
@@ -352,7 +352,7 @@ test "the core does not start, and on_create is not called, when the app's log f
     });
     var path_buffer: [256]u8 = undefined;
     const data_dir = try std.fmt.bufPrintZ(&path_buffer, "{s}/a-file/data", .{std.mem.sliceTo(&native_app.data_dir_path, 0)});
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.data_dir = data_dir.ptr;
     var environ_map = try testFileDirectories(std.testing.allocator, std.testing.allocator, &native_app, "failing-app");
     defer environ_map.deinit();
@@ -396,7 +396,7 @@ test "the services' log of an app with no name writes no file" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), console_log_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), console_log_app);
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"servicesLog\":\"no file\"");
     native_app.stop(std.testing.io, std.testing.allocator);
 }

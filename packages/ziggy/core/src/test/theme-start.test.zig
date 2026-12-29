@@ -128,7 +128,7 @@ test "no --theme and no config gives the system setting and the system's light t
     defer freeFileDirectories(directories);
     defer map.deinit();
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const text = try themeText(&native_app);
     defer std.testing.allocator.free(text);
@@ -148,7 +148,7 @@ test "the system's dark theme is the theme for the system setting" {
     defer freeFileDirectories(directories);
     defer map.deinit();
 
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.system_theme = 1;
     try native_app.start(std.testing.io, std.testing.allocator, config, app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -175,7 +175,7 @@ test "--theme sets the theme for the run and is taken out of the arguments on_cr
     for (arguments, 0..) |argument, index| {
         pointers[index] = argument.ptr;
     }
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.arg_count = arguments.len;
     config.args = &pointers;
     try native_app.start(std.testing.io, std.testing.allocator, config, app_with_arguments);
@@ -204,7 +204,7 @@ test "a bad --theme fails the start" {
     for (arguments, 0..) |argument, index| {
         pointers[index] = argument.ptr;
     }
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.arg_count = arguments.len;
     config.args = &pointers;
     try std.testing.expectError(error.UnknownTheme, native_app.start(std.testing.io, std.testing.allocator, config, app_with_arguments));
@@ -229,7 +229,7 @@ test "--light sets the theme for the run like --theme light, over the config fil
     for (arguments, 0..) |argument, index| {
         pointers[index] = argument.ptr;
     }
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.system_theme = 1;
     config.arg_count = arguments.len;
     config.args = &pointers;
@@ -260,7 +260,7 @@ test "--system sets the setting system over the config file" {
     for (arguments, 0..) |argument, index| {
         pointers[index] = argument.ptr;
     }
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.system_theme = 1;
     config.arg_count = arguments.len;
     config.args = &pointers;
@@ -286,7 +286,7 @@ test "ZIGGY_THEME sets the theme for the run over the config file" {
     try map.put(ziggy.theme.environment_variable, "dark");
     try writeConfig(std.testing.allocator, directories, "theme = \"light\"\n");
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const text = try themeText(&native_app);
     defer std.testing.allocator.free(text);
@@ -312,7 +312,7 @@ test "a theme option on the command line wins over ZIGGY_THEME" {
     for (arguments, 0..) |argument, index| {
         pointers[index] = argument.ptr;
     }
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.arg_count = arguments.len;
     config.args = &pointers;
     try native_app.start(std.testing.io, std.testing.allocator, config, app_with_arguments);
@@ -336,7 +336,7 @@ test "a bad ZIGGY_THEME fails the start" {
     defer map.deinit();
     try map.put(ziggy.theme.environment_variable, "night");
 
-    try std.testing.expectError(error.UnknownTheme, native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments));
+    try std.testing.expectError(error.UnknownTheme, native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), app_with_arguments));
 }
 
 test "the config file's theme sets the setting" {
@@ -353,7 +353,7 @@ test "the config file's theme sets the setting" {
     defer map.deinit();
     try writeConfig(std.testing.allocator, directories, "theme = \"light\"\n");
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const text = try themeText(&native_app);
     defer std.testing.allocator.free(text);
@@ -374,7 +374,7 @@ test "an unknown config value leaves the setting system and logs the value" {
     defer map.deinit();
     try writeConfig(std.testing.allocator, directories, "theme = \"night\"\n");
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const text = try themeText(&native_app);
     defer std.testing.allocator.free(text);
@@ -396,7 +396,7 @@ test "a config theme that is not a string leaves the setting system and logs tha
     defer map.deinit();
     try writeConfig(std.testing.allocator, directories, "theme = 1\n");
 
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), app_with_arguments);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), app_with_arguments);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const text = try themeText(&native_app);
     defer std.testing.allocator.free(text);
@@ -417,7 +417,7 @@ test "an unknown system theme fails the start" {
     defer freeFileDirectories(directories);
     defer map.deinit();
 
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.system_theme = 2;
     try std.testing.expectError(error.UnknownSystemTheme, native_app.start(std.testing.io, std.testing.allocator, config, app_with_arguments));
 }
@@ -440,7 +440,7 @@ test ".backgrounds reaches the theme JSON" {
         .light = 0x123456,
         .dark = 0xabcdef,
     };
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.system_theme = 1;
     try native_app.start(std.testing.io, std.testing.allocator, config, app);
     defer native_app.stop(std.testing.io, std.testing.allocator);

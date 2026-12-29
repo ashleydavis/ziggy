@@ -88,7 +88,6 @@ public final class ZiggyNativeApp implements ZiggyNativeCalls {
     private final WebView webView;
     private final String nativeLibraryName;
     private final int workerThreads;
-    private final int maxConcurrentChildTasks;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     // Calls into the core hold the read lock and destroy holds the write lock, so the core is never released while a
@@ -195,14 +194,13 @@ public final class ZiggyNativeApp implements ZiggyNativeCalls {
     // a change of the system's appearance from any other configuration change. Read only while followingSystemTheme is true.
     private int nightMode;
 
-    public ZiggyNativeApp(Activity activity, WebView webView, String nativeLibraryName, int workerThreads, int maxConcurrentChildTasks) {
+    public ZiggyNativeApp(Activity activity, WebView webView, String nativeLibraryName, int workerThreads) {
         this.activity = activity;
         this.webView = webView;
         this.nativeLibraryName = nativeLibraryName;
         // Five is the floor: a task that waits on the child tasks it queued keeps its worker, so a smaller pool can stop when several
         // wait.
         this.workerThreads = Math.max(workerThreads, 5);
-        this.maxConcurrentChildTasks = maxConcurrentChildTasks;
     }
 
     // Creates the core, configures the web view and loads the frontend. Call it once, on the main thread.
@@ -223,7 +221,6 @@ public final class ZiggyNativeApp implements ZiggyNativeCalls {
         long created = ZiggyNative.create(
             this,
             workerThreads,
-            maxConcurrentChildTasks,
             APP_URL_PREFIX,
             activity.getFilesDir().getAbsolutePath(),
             remoteControl,

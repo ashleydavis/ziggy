@@ -43,7 +43,7 @@ The rule underneath everything here: threads share no state. Every thread owns i
 
 The frontend runs in JavaScript inside the system web view, on threads the system web view manages. Ziggy starts no thread there.
 
-The main thread is separate from the native app's UI thread on every platform. The native app sets the size of the worker pool and the limit on child tasks in flight when it creates the backend.
+The main thread is separate from the native app's UI thread on every platform. The native app sets the size of the worker pool when it creates the backend, and the app declaration gives the limit on child tasks in flight.
 
 ## What each thread may touch
 

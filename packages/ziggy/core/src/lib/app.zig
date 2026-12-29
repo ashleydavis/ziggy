@@ -89,6 +89,19 @@ pub const RegisteredApp = struct {
     // The app's version, from its app.zon, which its log files' header gives. Null for a core built for no app, or an app.zon
     // that gives none.
     version: ?[]const u8,
+    // The limit on child tasks in flight for any one parent task, from its `.child_tasks_max`.
+    child_tasks_max: ChildTaskLimits = .{},
+};
+
+//
+// How many child tasks one parent task may have queued or running at once, for each kind of device. The main thread gives its workers the
+// one for the device it runs on.
+//
+pub const ChildTaskLimits = struct {
+    // The limit on Linux, Windows and macOS.
+    desktop: u32 = 10,
+    // The limit on Android and iOS, lower by default because a mobile has fewer cores and less memory to share with the rest of the app.
+    mobile: u32 = 2,
 };
 
 //
@@ -171,6 +184,10 @@ const app_fields = [_]AppField{
         .required = false,
     },
     .{
+        .name = "child_tasks_max",
+        .required = false,
+    },
+    .{
         .name = "on_create",
         .required = false,
     },
@@ -235,7 +252,7 @@ pub fn App(comptime definition: anytype) RegisteredApp {
         }
         for (@typeInfo(Definition).@"struct".fields) |field| {
             if (!isAppField(field.name)) {
-                @compileError("ziggy.core.App: there is no field \"" ++ field.name ++ "\". The fields are messages, tasks, menu, actions, backgrounds, ui_files, on_task_end, on_task_event, on_log, on_create, on_destroy, ui_query, on_worker_end.");
+                @compileError("ziggy.core.App: there is no field \"" ++ field.name ++ "\". The fields are messages, tasks, menu, actions, backgrounds, child_tasks_max, ui_files, on_task_end, on_task_event, on_log, on_create, on_destroy, ui_query, on_worker_end.");
             }
         }
         for (app_fields) |field| {
@@ -270,7 +287,26 @@ pub fn App(comptime definition: anytype) RegisteredApp {
         .name = build_options.app_name,
         .title = build_options.app_title,
         .version = build_options.app_version,
+        .child_tasks_max = comptime childTaskLimits(definition),
     };
+}
+
+//
+// Returns the child task limits the app declares, or the defaults when it leaves the field out. A limit of zero fails the compile, because
+// a task that waits on its child tasks would then wait forever.
+//
+fn childTaskLimits(comptime definition: anytype) ChildTaskLimits {
+    if (!@hasField(@TypeOf(definition), "child_tasks_max")) {
+        return .{};
+    }
+    const limits: ChildTaskLimits = .{
+        .desktop = definition.child_tasks_max.desktop,
+        .mobile = definition.child_tasks_max.mobile,
+    };
+    if (limits.desktop == 0 or limits.mobile == 0) {
+        @compileError("ziggy.core.App: .child_tasks_max gives a limit of 0, which must be at least 1.");
+    }
+    return limits;
 }
 
 //

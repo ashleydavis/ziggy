@@ -48,7 +48,7 @@ sequenceDiagram
 
 - The frontend makes up the task's id and names a source. The source groups tasks so they can be cancelled together.
 - There is one queue. An interactive task goes at the head of it and a background task at the end. A task with no priority runs as background.
-- The native app sets the number of worker threads and the limit on child tasks in flight when it creates the backend (`ziggy_create`).
+- The native app sets the number of worker threads when it creates the backend (`ziggy_create`). The app sets the limit on child tasks in flight for any one parent task with `.child_tasks_max` in [the app declaration](app-declaration.md).
 - A task that is cancelled ends as failed, with the error message `Cancelled`.
 
 The `/ziggy:add-task` Claude Code command adds a task type to an app by following this guide.

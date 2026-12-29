@@ -359,7 +359,7 @@ test "a handler that returns Response .now is answered at once with the value" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), reply_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), reply_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"name\":\"now\",\"data\":{\"name\":\"Ada\",\"times\":3}}");
     try expectLastMessage(&native_app, "{\"id\":1,\"ok\":true,\"data\":{\"text\":\"Now Ada\",\"times\":3}}");
@@ -369,7 +369,7 @@ test "a handler that returns Response .task is answered with the task's result" 
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), reply_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), reply_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":1,\"name\":\"task\",\"data\":{\"name\":\"Ada\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"start\":\"Ada\"}");
@@ -380,7 +380,7 @@ test "a handler that sends its response later through its reply, from another th
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), reply_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), reply_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":\"x\",\"name\":\"later\",\"data\":{\"name\":\"Ada\"}}");
     try std.testing.expectEqual(@as(usize, 0), native_app.count(std.testing.io, std.testing.allocator));
@@ -430,7 +430,7 @@ test "a reply that fails gives the message an error response" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), reply_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), reply_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":2,\"name\":\"later\",\"data\":{\"name\":\"Ada\"}}");
     const reply = ziggy.core.Reply(test_app.GreetResponse){ .target = firstLaterReply(&native_app) };
@@ -443,7 +443,7 @@ test "a response through the reply and another by what the handler returns is re
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), reply_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), reply_app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":3,\"name\":\"sent-and-now\",\"data\":{\"name\":\"Ada\"}}");
     // The response the handler sent through its reply reaches the main thread after the handler has returned, so it may come after the
@@ -458,7 +458,7 @@ test "a handler that returns .later and never answers is reported as a core-erro
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), reply_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), reply_app);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":4,\"name\":\"later-without-reply\",\"data\":{\"name\":\"Ada\"}}");
     try std.testing.expectEqual(@as(usize, 0), native_app.count(std.testing.io, std.testing.allocator));
     native_app.stop(std.testing.io, std.testing.allocator);
@@ -469,7 +469,7 @@ test "a reply that never sends a response is reported as a core-error event when
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), reply_app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), reply_app);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":5,\"name\":\"later\",\"data\":{\"name\":\"Ada\"}}");
     try std.testing.expectEqual(@as(usize, 0), native_app.count(std.testing.io, std.testing.allocator));
     native_app.stop(std.testing.io, std.testing.allocator);

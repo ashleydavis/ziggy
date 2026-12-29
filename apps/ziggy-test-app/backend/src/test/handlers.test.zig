@@ -14,14 +14,14 @@ const test_environment = @import("test-environment.zig");
 // Creates a backend for the test app on the fake native app.
 //
 fn createCore(native_app: *FakeNativeApp) !void {
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(3, 4), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(3), template.app);
 }
 
 //
 // Creates a backend for the test app on the fake native app, with the data directory given.
 //
 fn createCoreInDataDir(native_app: *FakeNativeApp, data_dir: [*:0]const u8) !void {
-    var config = native_app.config(3, 4);
+    var config = native_app.config(3);
     config.data_dir = data_dir;
     try native_app.start(std.testing.io, std.testing.allocator, config, template.app);
 }
@@ -30,7 +30,7 @@ fn createCoreInDataDir(native_app: *FakeNativeApp, data_dir: [*:0]const u8) !voi
 // Creates a backend on the fake native app, which handles dialogs with a callback which returns the arguments it was called with as its result.
 //
 fn createPickersCore(native_app: *FakeNativeApp) !void {
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2, 2), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2), template.app);
 }
 
 //
@@ -419,7 +419,7 @@ test "os-version fails clearly when the native app provides no os-version call" 
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.has_os_version = false;
     try native_app.start(std.testing.io, std.testing.allocator, config, template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -477,7 +477,7 @@ test "os-version fails clearly when the native app cannot give the version" {
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     native_app.setResult(std.testing.io, std.testing.allocator, "os-version", false, "The version could not be read.");
     try addTask(&native_app, "t1", "os-version", "src", "null");
@@ -591,17 +591,32 @@ test "cancel-from-app cancels, from the app's code, a task the UI queued" {
 // Tasks that work through their task context.
 //
 
-test "describe-self replies with the task's id, type, source and child limit" {
+//
+// Queues describe-self on a native app of the kind given, and fails unless it replies with the task's id, type and source and the child limit
+// expected.
+//
+fn expectChildLimit(is_mobile: bool, expected_outputs: []const u8) !void {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try createCore(&native_app);
+    var config = native_app.config(3);
+    config.is_mobile = is_mobile;
+    try native_app.start(std.testing.io, std.testing.allocator, config, template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try addTask(&native_app, "d1", "describe-self", "self-source", "null");
-    try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"outputs\":{\"taskId\":\"d1\",\"taskType\":\"describe-self\",\"source\":\"self-source\",\"maxConcurrentChildTasks\":4}");
+    try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, expected_outputs);
 }
+
+test "describe-self replies with the task's id, type, source and the desktop child limit on a desktop" {
+    try expectChildLimit(false, "\"outputs\":{\"taskId\":\"d1\",\"taskType\":\"describe-self\",\"source\":\"self-source\",\"maxConcurrentChildTasks\":4}");
+}
+
+test "describe-self replies with the mobile child limit on a mobile" {
+    try expectChildLimit(true, "\"outputs\":{\"taskId\":\"d1\",\"taskType\":\"describe-self\",\"source\":\"self-source\",\"maxConcurrentChildTasks\":3}");
+}
+
 test "run-in-turn runs its children one after another and reports how each ended" {
     var native_app: FakeNativeApp = undefined;
     native_app.init();
@@ -693,7 +708,7 @@ test "a cancelled dialog is a reply of null" {
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2, 2), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2), template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     native_app.setResult(std.testing.io, std.testing.allocator, "pick-paths", true, "[]");
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"id\":4,\"name\":\"pick-files\",\"data\":{\"title\":\"T\"}}");
@@ -709,7 +724,7 @@ test "a native app with no dialog callback gives an error reply naming what is m
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    var config = native_app.config(2, 2);
+    var config = native_app.config(2);
     config.has_pick_paths = false;
     try native_app.start(std.testing.io, std.testing.allocator, config, template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -771,7 +786,7 @@ test "a menu-action naming say-action sends the UI the action system event namin
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"menu-action\",\"data\":{\"action\":\"say-action\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"name\":\"action\",\"data\":{\"action\":\"say-action\"}}");
@@ -784,7 +799,7 @@ test "the zig-event item's function sends the UI the app event menu-zig-event" {
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"menu-action\",\"data\":{\"action\":\"zig-event\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"data\":{\"type\":\"menu-zig-event\"}}");
@@ -800,13 +815,13 @@ test "the test app's UI query says the test mode switch and nothing else" {
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), template.app);
     const without_switch = try native_app.uiQuery(std.testing.allocator);
     defer std.testing.allocator.free(without_switch);
     native_app.stop(std.testing.io, std.testing.allocator);
     try std.testing.expectEqualStrings("", without_switch);
     // The switch is read from the configuration. The remote control connection starts only when remote_control is set as well.
-    var config = native_app.config(1, 1);
+    var config = native_app.config(1);
     config.test_mode = true;
     try native_app.start(std.testing.io, std.testing.allocator, config, template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
@@ -820,7 +835,7 @@ test "the test app core gives the UI an empty query outside test mode" {
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1, 1), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(1), template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const query = try native_app.uiQuery(std.testing.allocator);
     defer std.testing.allocator.free(query);
@@ -866,7 +881,7 @@ test "the media server serves the image whole, the video by range, and stops whe
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2, 2), template.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2), template.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     const port = try startServer(&native_app);
 

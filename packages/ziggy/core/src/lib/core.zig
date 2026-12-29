@@ -1184,6 +1184,10 @@ fn mainThread(given: MainStart) void {
         .tests = &tests,
         .stopping = &stopping,
     };
+    var child_tasks_max = app.child_tasks_max.desktop;
+    if (config.is_mobile) {
+        child_tasks_max = app.child_tasks_max.mobile;
+    }
     pool = worker_pool.WorkerPool.init(queue, .{
         .max_workers = @max(config.worker_threads, 1),
         .tasks = app.tasks,
@@ -1191,7 +1195,7 @@ fn mainThread(given: MainStart) void {
         .worker_options = .{
             .workerId = 0,
             .sessionId = session_id,
-            .maxConcurrentChildTasks = config.max_concurrent_child_tasks,
+            .maxConcurrentChildTasks = child_tasks_max,
             .hasNativeCall = config.has_native_call,
             .hasOsVersion = config.has_os_version,
             .dataDir = std.mem.span(config.data_dir),

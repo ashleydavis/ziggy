@@ -24,7 +24,7 @@ test "Say Hello From Zig sends the UI the hello-from-zig event" {
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2, 2), app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2), app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"menu-action\",\"data\":{\"action\":\"hello-from-zig\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"data\":{\"type\":\"hello-from-zig\",\"text\":\"Hello from Zig, run from the menu\"}}");
@@ -36,7 +36,7 @@ test "Say Hello From the UI sends the UI the menu event naming it" {
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2, 2), app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2), app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"menu-action\",\"data\":{\"action\":\"hello-from-ui\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"kind\":\"app\",\"data\":{\"type\":\"menu\",\"item\":\"hello-from-ui\"}}");
@@ -58,7 +58,7 @@ test "New Window sends the UI the action system event naming it" {
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2, 2), app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2), app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"menu-action\",\"data\":{\"action\":\"new-window\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"name\":\"action\",\"data\":{\"action\":\"new-window\"}}");
@@ -70,7 +70,7 @@ test "Say Hello From an Action sends the UI the action system event naming it" {
     const directories = try test_environment.useTestEnvironment(std.testing.allocator, native_app.data_tmp);
     defer test_environment.freeTestEnvironment(std.testing.allocator, directories);
     defer native_app.deinit(std.testing.io, std.testing.allocator);
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2, 2), app.app);
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(2), app.app);
     defer native_app.stop(std.testing.io, std.testing.allocator);
     try native_app.send(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"id\":1,\"name\":\"menu-action\",\"data\":{\"action\":\"hello-from-action\"}}");
     try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "{\"kind\":\"system\",\"name\":\"action\",\"data\":{\"action\":\"hello-from-action\"}}");

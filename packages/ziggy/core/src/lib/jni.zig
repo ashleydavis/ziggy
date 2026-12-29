@@ -261,8 +261,6 @@ const CreateArguments = struct {
     native_calls: c.jobject,
     // The number of worker threads.
     worker_threads: u32,
-    // The limit on child tasks in flight for any one parent task.
-    max_concurrent_child_tasks: u32,
     // The URL prefix of the app's bundled frontend.
     app_url_prefix: c.jstring,
     // The app's private data directory.
@@ -384,7 +382,6 @@ fn createBridge(env: *c.JNIEnv, arguments: CreateArguments, app: core.Registered
         // An Android app has one window, so there is no other window to open.
         .has_new_window = false,
         .worker_threads = arguments.worker_threads,
-        .max_concurrent_child_tasks = arguments.max_concurrent_child_tasks,
         .app_url_prefix = app_url_prefix.ptr,
         .data_dir = data_dir.ptr,
         .test_mode = remote_control != null,
@@ -606,7 +603,6 @@ pub fn exportJni(comptime app: core.RegisteredApp) void {
             class: c.jclass,
             native_calls: c.jobject,
             worker_threads: c.jint,
-            max_concurrent_child_tasks: c.jint,
             app_url_prefix: c.jstring,
             data_dir: c.jstring,
             remote_control: c.jstring,
@@ -617,7 +613,6 @@ pub fn exportJni(comptime app: core.RegisteredApp) void {
             const bridge = createBridge(env, .{
                 .native_calls = native_calls,
                 .worker_threads = @intCast(worker_threads),
-                .max_concurrent_child_tasks = @intCast(max_concurrent_child_tasks),
                 .app_url_prefix = app_url_prefix,
                 .data_dir = data_dir,
                 .remote_control = remote_control,

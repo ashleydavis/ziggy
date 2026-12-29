@@ -129,7 +129,9 @@ const backend_app = registered: {
 };
 
 fn createCore(native_app: *FakeNativeApp, worker_threads: u32) !void {
-    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(worker_threads, 4), backend_app);
+    var limited_app = backend_app;
+    limited_app.child_tasks_max.desktop = 4;
+    try native_app.start(std.testing.io, std.testing.allocator, native_app.config(worker_threads), limited_app);
 }
 
 fn addTask(native_app: *FakeNativeApp, id: []const u8, task_type: []const u8, source: []const u8, data: []const u8, priority: []const u8) !void {

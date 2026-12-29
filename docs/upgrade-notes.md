@@ -2,6 +2,13 @@
 
 What an app has to change to move to each version of Ziggy, newest first. The `/ziggy:upgrade` Claude Code command reads this, along with the release notes. A version with nothing listed needs no change to the app beyond taking the new version.
 
+## v0.0.37
+
+- **The limit on child tasks one task may have in flight is now set in the app declaration, for every platform.** Add `.child_tasks_max = .{ .desktop = 10, .mobile = 2 }` to `ziggy.core.App` to choose it. An app that leaves it out gets those numbers.
+- **Android: `ZiggyNativeApp` no longer takes the limit.** Remove the last argument, so `new ZiggyNativeApp(this, webView, "my_app", 5, 2)` becomes `new ZiggyNativeApp(this, webView, "my_app", 5)`, and give the number as `.mobile` in `.child_tasks_max` when it is not 2.
+- **`FakeNativeApp.config` takes only the number of worker threads.** Remove the second argument in the app's backend tests. A test that needs a particular limit sets `child_tasks_max.desktop` on a copy of the app it starts.
+- **A program that makes its own `ziggy_config` removes `max_concurrent_child_tasks`,** which is gone from `ziggy.h` and `ZiggyConfig`.
+
 ## v0.0.35
 
 - **Every message and task handler has one signature.** A message handler is `fn (services: ziggy.core.HandlerServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, message: ziggy.core.Message, reply: ?ziggy.core.ReplyTarget) anyerror!ziggy.core.HandlerOutcome`. It parses its own payload with `ziggy.core.parsePayload`, and returns `.{ .result = .{ .response = text } }`, `.{ .result = .none }`, `.{ .result = .{ .task = ... } }`, `.{ .result = .later }`, or `.{ .invalid_data = text }`. A task handler is `fn (services: ziggy.task_runner.TaskServices, timers: ziggy.timers.Timers, io: std.Io, allocator: std.mem.Allocator, context: ziggy.task_runner.TaskContext, data: std.json.Value) anyerror!?[]const u8`; it parses its own payload and returns the result as JSON text, or null. `wrapNamed` and `wrapTask` are gone: an app lists its handler functions directly in `.messages` and `.tasks`.
