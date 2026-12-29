@@ -43,7 +43,7 @@ await evaluate(`(() => {
         for (const phase of [true, false]) {
             window.addEventListener(name, event => {
                 const notes = document.querySelector('[data-id="notes"]');
-                window.seenEvents.push(Math.round(performance.now() - window.sentAt) + "ms " + name + (phase ? "/capture" : "/bubble") + " target=" + describe(event.target) + " type=" + (event.inputType || "") + " key=" + (event.key || "") + " data=" + (event.clipboardData ? event.clipboardData.getData("text/plain") : event.data) + " prevented=" + event.defaultPrevented + " value=[" + notes.value + "]");
+                window.seenEvents.push(Math.round(performance.now() - window.sentAt) + "ms " + name + (phase ? "/capture" : "/bubble") + " target=" + describe(event.target) + " type=" + (event.inputType || "") + " key=" + (event.key || "") + " data=" + (event.clipboardData ? event.clipboardData.getData("text/plain") : event.data) + " prevented=" + event.defaultPrevented + " value=[" + notes.value + "] userActivation=" + navigator.userActivation.isActive);
             }, phase);
         }
     }
@@ -77,7 +77,16 @@ async function runVariant(name: string, params: object): Promise<void> {
     console.log(`VARIANT ${name}: ${result} ${before} values=${JSON.stringify(values)} reply=${JSON.stringify(reply.error ?? reply.result)}`);
     for (const line of events.split("\n")) console.log(`VARIANT     ${line}`);
 }
-for (const order of [variants, [...variants].reverse()]) {
-    for (const [name, params] of order) await runVariant(name, params);
+// Chromium keeps a user gesture for 5 seconds, so 7 seconds without a key event lets any earlier one run out.
+const app = { type: "keyDown", ...paste };
+const raw = { type: "rawKeyDown", ...paste };
+for (let cycle = 1; cycle <= 3; cycle++) {
+    await Bun.sleep(7000);
+    await runVariant(`cycle ${cycle} keyDown-with-no-gesture-before`, app);
+    await Bun.sleep(7000);
+    await runVariant(`cycle ${cycle} rawKeyDown-with-no-gesture-before`, raw);
+    await runVariant(`cycle ${cycle} keyDown-2s-after-the-rawKeyDown`, app);
+    await Bun.sleep(7000);
+    await runVariant(`cycle ${cycle} keyDown-over-7s-after-the-rawKeyDown`, app);
 }
 socket.close();

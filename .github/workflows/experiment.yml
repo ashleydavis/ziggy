@@ -1,18 +1,13 @@
-# Root cause experiment for the 13-menu-edit failure on Windows. Runs one scenario on the build CI made for the failed commit.
+# Root cause experiment for the 13-menu-edit failure on Windows.
 name: Experiment
 on:
   push:
     branches:
       - tmp-root-cause-windows-menu-paste
 jobs:
-  menu-paste:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arm: control, image: windows-2022, foreground: unchanged, update: "no" }
-          - { arm: webview2-updated, image: windows-2022, foreground: unchanged, update: "yes" }
-    runs-on: ${{ matrix.image }}
+  # Sends the paste event to the page with and without a user gesture before it, on the build CI made for the failed commit.
+  gesture:
+    runs-on: windows-2022
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -30,26 +25,57 @@ jobs:
             apps/ziggy-test-app/.zig-cache
           key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
           fail-on-cache-miss: true
-      - name: Update the WebView2 runtime
-        if: matrix.update == 'yes'
-        shell: pwsh
-        run: |
-          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          "WEBVIEW2 before: $((Get-ItemProperty $key).pv)"
-          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile setup.exe
-          $setup = Start-Process ./setup.exe -ArgumentList '/silent','/install' -Wait -PassThru
-          "WEBVIEW2 installer exit: $($setup.ExitCode)"
-          "WEBVIEW2 after: $((Get-ItemProperty $key).pv)"
-      - name: Run the scenario
-        shell: bash
+      - shell: bash
         run: |
           export ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/ziggy-build/app"
-          export ZIGGY_PER_TEST_TIMEOUT=240
-          export EXPERIMENT_FOREGROUND=${{ matrix.foreground }}
+          bash smoke-tests/run.sh windows 90-paste-variants
+  # Builds the app twice, with only the type of the paste event different, and runs the unmodified 13-menu-edit on each.
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        event: [keyDown, rawKeyDown]
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: zig jq
+      - shell: bash
+        run: bun install
+      - shell: bash
+        run: bun run --filter=ziggy-test-app setup
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ziggy-build
+            .zig-cache
+            apps/ziggy-template/.zig-cache
+            apps/ziggy-test-app/.zig-cache
+          key: ziggy-build-windows-2a24dd576ea3c30c36d39a0b1197b5f1642d0841
+          fail-on-cache-miss: true
+      - name: Set the type of the paste event and build
+        shell: bash
+        run: |
+          file=packages/ziggy/native/windows/src/lib/native-app.zig
+          sed -i 's/{\\"type\\":\\"keyDown\\",\\"commands\\":\[\\"paste\\"\]}/{\\"type\\":\\"${{ matrix.event }}\\",\\"commands\\":[\\"paste\\"]}/' "$file"
+          echo "EVENT $(grep -F '\"commands\":[\"paste\"]' "$file")"
+          echo "EVENT changed lines: $(git diff --numstat -- "$file")"
+          cd apps/ziggy-test-app
+          bun run build:windows --prefix "$(cygpath -m "$GITHUB_WORKSPACE")/experiment-build/app"
+      - name: Run the unmodified scenario
+        shell: bash
+        run: |
+          export ZIGGY_SMOKE_BUILD="$(cygpath -m "$PWD")/experiment-build/app"
+          powershell -NoProfile -Command "'WEBVIEW2 ' + (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv"
           failures=0
-          for run in 1; do
-              echo "=== run $run of ${{ matrix.arm }}"
+          for run in 1 2 3; do
+              echo "=== run $run with ${{ matrix.event }}"
               bash smoke-tests/run.sh windows 13-menu-edit || failures=$((failures + 1))
           done
-          echo "RESULT ${{ matrix.arm }}: $failures of 1 runs failed"
+          echo "RESULT ${{ matrix.event }}: $failures of 3 runs failed"
           [ "$failures" -eq 0 ]
