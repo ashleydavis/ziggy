@@ -33,8 +33,9 @@ fn waitForCancelHandler(services: ziggy.task_runner.TaskServices, timers: Timers
     _ = timers;
     _ = context;
     _ = data;
-    while (!services.isCancelled(io, allocator)) {
+    while (!services.isCancelled()) {
         try io.sleep(.fromMilliseconds(1), .awake);
+        services.handleMessages(io, allocator, null);
     }
     return error.Cancelled;
 }

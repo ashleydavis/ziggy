@@ -389,7 +389,8 @@ pub fn helloLongHandler(services: TaskServices, timers: Timers, io: std.Io, allo
     var elapsed: i64 = 0;
     var step: i64 = 0;
     while (elapsed < duration_ms) {
-        try services.checkCancelled(io, allocator);
+        services.handleMessages(io, allocator, null);
+        try services.checkCancelled();
         step += 1;
         const line = try std.fmt.allocPrint(allocator, "long task step {d}", .{step});
         defer allocator.free(line);
@@ -422,7 +423,8 @@ pub fn helloLongHandler(services: TaskServices, timers: Timers, io: std.Io, allo
         try sendOutput(services, io, allocator, line);
     }
     const child_count = child_ids.items.len;
-    try services.checkCancelled(io, allocator);
+    services.handleMessages(io, allocator, null);
+    try services.checkCancelled();
     try sendJobProgress(services, io, allocator, job, started_at, "long task finished");
     return try std.json.Stringify.valueAlloc(allocator, HelloLongResult{
         .steps = step,
@@ -452,7 +454,8 @@ pub fn helloChildHandler(services: TaskServices, timers: Timers, io: std.Io, all
     try sendJobProgress(services, io, allocator, readJobTag(data), started_at, line);
     var waited: i64 = 0;
     while (waited < 100) : (waited += 10) {
-        try services.checkCancelled(io, allocator);
+        services.handleMessages(io, allocator, null);
+        try services.checkCancelled();
         try io.sleep(.fromMilliseconds(10), .awake);
     }
     return try std.json.Stringify.valueAlloc(allocator, HelloChildResult{
@@ -513,7 +516,8 @@ pub fn backgroundCountHandler(services: TaskServices, timers: Timers, io: std.Io
     var elapsed: i64 = 0;
     var step: i64 = 0;
     while (elapsed < duration_ms) {
-        try services.checkCancelled(io, allocator);
+        services.handleMessages(io, allocator, null);
+        try services.checkCancelled();
         step += 1;
         const text = try std.fmt.allocPrint(allocator, "{d}\n", .{step});
         defer allocator.free(text);
@@ -584,7 +588,7 @@ pub fn runInTurnHandler(services: TaskServices, timers: Timers, io: std.Io, allo
     var statuses: std.ArrayList([]const u8) = .empty;
     defer statuses.deinit(allocator);
     var index: i64 = 0;
-    while (index < children and !services.isCancelled(io, allocator)) : (index += 1) {
+    while (index < children and !services.isCancelled()) : (index += 1) {
         // A cancel that lands while the child is being queued ends the call with error.Cancelled instead of a cancelled completion.
         const completion = services.runChild(io, allocator, timers, "hello-child", .{
             .index = index,
@@ -596,7 +600,8 @@ pub fn runInTurnHandler(services: TaskServices, timers: Timers, io: std.Io, allo
         defer if (completion.error_message) |text| allocator.free(text);
         try statuses.append(allocator, @tagName(completion.status));
     }
-    if (services.isCancelled(io, allocator)) {
+    services.handleMessages(io, allocator, timers);
+    if (services.isCancelled()) {
         const text = try std.fmt.allocPrint(allocator, "run-in-turn stopped after {d} children", .{statuses.items.len});
         defer allocator.free(text);
         try services.sendEvent(io, allocator, .{

@@ -184,10 +184,11 @@ fn cancellationCheckingHandler(services: ziggy.task_runner.TaskServices, timers:
     _ = context;
     _ = data;
     var attempts: usize = 0;
-    while (!services.isCancelled(io, allocator) and attempts < 3000) : (attempts += 1) {
+    while (!services.isCancelled() and attempts < 3000) : (attempts += 1) {
         io.sleep(.fromMilliseconds(10), .awake) catch {};
+        services.handleMessages(io, allocator, null);
     }
-    return try std.json.Stringify.valueAlloc(allocator, services.isCancelled(io, allocator), .{ .emit_null_optional_fields = false });
+    return try std.json.Stringify.valueAlloc(allocator, services.isCancelled(), .{ .emit_null_optional_fields = false });
 }
 
 //

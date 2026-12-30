@@ -5,7 +5,7 @@
 // A task runs on a worker (see worker.zig), one task at a time, and the worker keeps its own data to itself. Every task handler takes
 // the same arguments: the task services, the worker's timers, the worker's Io, an allocator, the task's context and the payload. The
 // task services reach everything outside the worker only by message: they send the task's events and child tasks to the main thread,
-// wait on its children and check for cancel by reading the messages the main thread sends the worker, and have the native app do
+// wait on its children and handle the messages the main thread sends the worker, a cancel among them, and have the native app do
 // something (show a file dialog, for one) by sending the main thread a `native-app-request` and waiting for the `native-app-response`.
 //
 
@@ -180,25 +180,10 @@ pub const RunningTask = struct {
     }
 
     //
-    // Whether the task has a child of that id, ended or not.
-    //
-    pub fn hasChild(self: *RunningTask, child_id: []const u8) bool {
-        return self.children.contains(child_id);
-    }
-
-    //
     // Waits for every child to end.
     //
     pub fn awaitAllTasks(self: *RunningTask, io: std.Io, allocator: std.mem.Allocator, timers: Timers) void {
         self.worker.waitFor(io, allocator, timers, .all_children);
-    }
-
-    //
-    // Whether the task's source has been cancelled. It reads the messages already waiting for the worker, without waiting for more.
-    //
-    pub fn isCancelled(self: *RunningTask, io: std.Io, allocator: std.mem.Allocator) bool {
-        self.worker.look(io, allocator);
-        return self.cancelled;
     }
 
     //
@@ -261,17 +246,26 @@ pub const TaskServices = struct {
     log: ILog,
 
     //
-    // Whether the task's source has been cancelled. It reads the messages already waiting for the worker, without waiting for more.
+    // Acts on every message waiting for the worker, without waiting for more: it marks the task cancelled when its source has been, and
+    // runs the callbacks of the child tasks that ended. A handler that loops or runs for long calls it at each step. Given no timers,
+    // it leaves the ends of child tasks for the task's next wait, for a step where their callbacks must not run.
     //
-    pub fn isCancelled(self: TaskServices, io: std.Io, allocator: std.mem.Allocator) bool {
-        return self.task.isCancelled(io, allocator);
+    pub fn handleMessages(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: ?Timers) void {
+        self.task.worker.handleMessages(io, allocator, timers);
     }
 
     //
-    // Returns error.Cancelled when the task's source has been cancelled.
+    // Whether a cancel of the task's source has been handled, by `handleMessages` or by a wait.
     //
-    pub fn checkCancelled(self: TaskServices, io: std.Io, allocator: std.mem.Allocator) !void {
-        if (self.isCancelled(io, allocator)) {
+    pub fn isCancelled(self: TaskServices) bool {
+        return self.task.cancelled;
+    }
+
+    //
+    // Returns error.Cancelled when a cancel of the task's source has been handled, as `isCancelled` does.
+    //
+    pub fn checkCancelled(self: TaskServices) !void {
+        if (self.isCancelled()) {
             return error.Cancelled;
         }
     }
@@ -410,7 +404,7 @@ pub const TaskServices = struct {
     //
     fn queueChildJson(self: TaskServices, io: std.Io, allocator: std.mem.Allocator, timers: Timers, task_type: []const u8, data_json: []const u8, priority: ?TaskPriority) ![]const u8 {
         const task = self.task;
-        if (self.isCancelled(io, allocator)) {
+        if (self.isCancelled()) {
             return error.Cancelled;
         }
         if (task.inflight_children >= task.maxConcurrentChildTasks()) {

@@ -163,7 +163,7 @@ Every event a handler sends arrives as one `task-event` event. The template give
 window.ziggy.cancelTasks("my-source");
 ```
 
-Cancelling a source cancels its queued and running tasks, children included. A running task stops only when its handler next calls `checkCancelled(io, allocator)` or `isCancelled(io, allocator)`, so a handler that loops must check at every step.
+Cancelling a source cancels its queued and running tasks, children included. A running task receives the cancel when its handler calls `handleMessages(io, allocator, timers)` or waits for a child task, and `isCancelled()` and `checkCancelled()` then report it. A handler that loops must call `handleMessages` and then check at every step.
 
 ## Child tasks
 

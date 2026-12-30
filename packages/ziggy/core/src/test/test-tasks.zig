@@ -18,10 +18,12 @@ const Raw = ziggy.json.Raw;
 fn sleepOrCancel(services: TaskServices, io: std.Io, allocator: std.mem.Allocator, milliseconds: i64) !void {
     var remaining = milliseconds;
     while (remaining > 0) : (remaining -= 1) {
-        try services.checkCancelled(io, allocator);
+        services.handleMessages(io, allocator, null);
+        try services.checkCancelled();
         try io.sleep(.fromMilliseconds(1), .awake);
     }
-    try services.checkCancelled(io, allocator);
+    services.handleMessages(io, allocator, null);
+    try services.checkCancelled();
 }
 
 fn quickTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
@@ -38,7 +40,8 @@ fn spinTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.m
     _ = payload;
     var step: u32 = 0;
     while (true) : (step += 1) {
-        try services.checkCancelled(io, allocator);
+        services.handleMessages(io, allocator, null);
+        try services.checkCancelled();
         try services.sendEvent(io, allocator, .{ .step = step });
         try io.sleep(.fromMilliseconds(2), .awake);
     }
@@ -191,7 +194,8 @@ fn blockedParentTask(services: TaskServices, timers: Timers, io: std.Io, allocat
     if (second_completion.error_message) |text| {
         allocator.free(text);
     }
-    try services.checkCancelled(io, allocator);
+    services.handleMessages(io, allocator, null);
+    try services.checkCancelled();
     return null;
 }
 

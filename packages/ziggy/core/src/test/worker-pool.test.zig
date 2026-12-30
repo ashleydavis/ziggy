@@ -30,7 +30,8 @@ fn waitForCancelTask(services: TaskServices, timers: Timers, io: std.Io, allocat
     _ = context;
     _ = payload;
     while (true) {
-        try services.checkCancelled(io, allocator);
+        services.handleMessages(io, allocator, null);
+        try services.checkCancelled();
         try io.sleep(.fromMilliseconds(1), .awake);
     }
 }
@@ -45,7 +46,8 @@ fn parentOfWaiterTask(services: TaskServices, timers: Timers, io: std.Io, alloca
     const completion = try services.awaitTask(io, allocator, timers, child);
     defer if (completion.result_json) |text| allocator.free(text);
     defer if (completion.error_message) |text| allocator.free(text);
-    try services.checkCancelled(io, allocator);
+    services.handleMessages(io, allocator, null);
+    try services.checkCancelled();
     return try std.json.Stringify.valueAlloc(allocator, @tagName(completion.status), .{ .emit_null_optional_fields = false });
 }
 
@@ -61,6 +63,26 @@ fn parentOfEchoTask(services: TaskServices, timers: Timers, io: std.Io, allocato
     defer if (completion.error_message) |text| allocator.free(text);
     return try std.json.Stringify.valueAlloc(allocator, ziggy.json.Raw{
         .text = completion.result_json.?,
+    }, .{ .emit_null_optional_fields = false });
+}
+
+//
+// Queues echoTask as a child and handles its end first with no timers, which holds it, and then with them, which acts on it.
+//
+fn holdEchoTask(services: TaskServices, timers: Timers, io: std.Io, allocator: std.mem.Allocator, context: TaskContext, payload: std.json.Value) anyerror!?[]const u8 {
+    _ = context;
+    _ = payload;
+    const child = try services.queueChild(io, allocator, timers, "echo", .{ .from = "child" }, null);
+    while (services.task.worker.held_task_ends.items.len == 0) {
+        try io.sleep(.fromMilliseconds(1), .awake);
+        services.handleMessages(io, allocator, null);
+    }
+    const ended_while_held = services.task.hasEndedChild(child);
+    services.handleMessages(io, allocator, timers);
+    return try std.json.Stringify.valueAlloc(allocator, .{
+        .ended_while_held = ended_while_held,
+        .ended = services.task.hasEndedChild(child),
+        .held = services.task.worker.held_task_ends.items.len,
     }, .{ .emit_null_optional_fields = false });
 }
 
@@ -143,6 +165,7 @@ const tasks = [_]ziggy.task_runner.TaskHandlerEntry{
     .{ .name = "wait-for-cancel", .handler = waitForCancelTask },
     .{ .name = "parent-of-waiter", .handler = parentOfWaiterTask },
     .{ .name = "parent-of-echo", .handler = parentOfEchoTask },
+    .{ .name = "hold-echo", .handler = holdEchoTask },
     .{ .name = "log", .handler = logTask },
     .{ .name = "log-exception", .handler = logExceptionTask },
     .{ .name = "log-detail", .handler = logDetailTask },
@@ -577,6 +600,18 @@ test "a child a task queues runs, and its end goes back to the worker of the tas
     try fixture.waitFor(timer_list.interface(), "end|p1|parent-of-echo|succeeded");
     try std.testing.expect(fixture.indexOf("end|p1.c0|echo|succeeded") != null);
     try std.testing.expect(fixture.indexOf("\"taskId\":\"p1\",\"status\":\"succeeded\",\"outputs\":{\"from\":\"child\"}") != null);
+}
+
+// Checks that a child's end read with no timers is held and then acted on once, by the next read that has timers.
+test "a child's end handled with no timers is acted on by the next handling that has them" {
+    const console_log = logging.mute_log.MuteLog.init();
+    var timer_list = TimerList.init();
+    var fixture: Fixture = undefined;
+    fixture.init(2, false, console_log);
+    defer fixture.deinit(timer_list.interface());
+    try fixture.pool.addTask(std.testing.io, std.testing.allocator, fixture.log, "h1", "hold-echo", "s", "null", .background, null);
+    try fixture.waitFor(timer_list.interface(), "end|h1|hold-echo|succeeded");
+    try std.testing.expect(fixture.indexOf("\"outputs\":{\"ended_while_held\":false,\"ended\":true,\"held\":0}") != null);
 }
 
 test "cancelling a source ends its waiting tasks as cancelled without starting them, and stops its running ones" {

@@ -241,9 +241,8 @@ pub const NativeResponse = union(enum) {
 
 //
 // The worker side: everything the worker's thread keeps while it runs. It lives on the thread's stack. It holds no Io, allocator or
-// timers: the worker's thread makes its own and passes them to each function. The allocator a function is given owns the messages
-// the worker keeps: the worker's own allocator between tasks, and the running task's allocator while a task runs (see
-// `executeTask`, which moves the kept messages from one to the other when a task starts and ends).
+// timers: the worker's thread makes its own and passes them to each function. Each message is taken off the queue, parsed once, acted
+// on and freed.
 //
 pub const WorkerRuntime = struct {
     // The worker's options, parsed from the JSON text the main thread gave it, in memory the worker owns.
@@ -254,17 +253,18 @@ pub const WorkerRuntime = struct {
     port: ParentPort,
     // The app's task types.
     tasks: []const TaskHandlerEntry,
-    // Messages read while a task waited for another message, kept in the order they arrived until the task next looks.
-    kept: std.ArrayList(Message),
+    // The ends of child tasks read while there were no timers to give their callbacks, already parsed, in the order they arrived. The
+    // next read that has timers acts on them first.
+    held_task_ends: std.ArrayList(std.json.Parsed(std.json.Value)),
     // The task being run, or null between tasks.
     current: ?*RunningTask,
     // Set once "shutdown" has been read while a task ran, so the worker ends when the task does.
     shutdown_requested: bool,
     // The id of the next request to the native app.
     next_request_id: u64,
-    // The responses to requests to the native app that have arrived, by request id, as the text of the message. A request is made
-    // only while a task runs and its response is read before the request returns, so this is empty between tasks.
-    native_responses: std.AutoHashMapUnmanaged(u64, Message),
+    // The responses to requests to the native app that have arrived, by request id, already parsed. A request is made only while a
+    // task runs and its response is read before the request returns, so this is empty between tasks.
+    native_responses: std.AutoHashMapUnmanaged(u64, std.json.Parsed(std.json.Value)),
     // Sends a task's child tasks queued through the task queue package to the main thread, and tells that package's queues when they end.
     backend: WorkerQueueBackend,
     // Makes the ids of the tasks the task queue package queues: the test generator when NODE_ENV is "testing", as in TypeScript, and a
@@ -286,43 +286,58 @@ pub const WorkerRuntime = struct {
     }
 
     //
-    // Keeps every message waiting in the queue, without waiting for more, and marks the running task cancelled when one of the kept
-    // messages cancels its source. This is how a task looks for a cancel. It reads nothing else: the kept messages are read at the
-    // task's next wait, which has the timers their callbacks are given, as a callback runs only at an `await` in TypeScript.
+    // Acts on every message waiting in the queue, without waiting for more. A task calls it at each step of its work, as a
+    // TypeScript worker acts on its messages at each `await`. Given no timers, it holds the ends of child tasks for the next read that
+    // has them, so it is safe where a completion callback must not run.
     //
-    pub fn look(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator) void {
-        while (self.queue.tryTake(io, allocator)) |message| {
-            self.kept.append(allocator, message) catch @panic("out of memory keeping a message");
-        }
-        const context = self.current orelse {
-            return;
-        };
-        for (self.kept.items) |message| {
-            if (cancelsSource(allocator, message, context.task_source)) {
-                context.cancelled = true;
+    pub fn handleMessages(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: ?Timers) void {
+        while (true) {
+            if (self.handleHeldTaskEnd(io, allocator, timers)) {
+                continue;
             }
+            const message = self.queue.tryTake(io, allocator) orelse {
+                return;
+            };
+            self.handleDuringTask(io, allocator, timers, message);
         }
     }
 
     //
-    // Reads one message, a kept one first, and waits for one when there is none. The task queue package waits with it for the tasks
-    // it queued.
+    // Acts on the first held end of a child task. Returns false when there is none, or no timers to give its callbacks.
     //
-    pub fn handleNext(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: Timers) void {
-        if (self.kept.items.len > 0) {
-            const message = self.kept.orderedRemove(0);
-            self.handleDuringTask(io, allocator, timers, message);
+    fn handleHeldTaskEnd(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: ?Timers) bool {
+        const given = timers orelse {
+            return false;
+        };
+        if (self.held_task_ends.items.len == 0) {
+            return false;
+        }
+        const held = self.held_task_ends.orderedRemove(0);
+        defer held.deinit();
+        self.handleTaskEnd(io, allocator, given, held.value);
+        return true;
+    }
+
+    //
+    // Acts on one message, a held end of a child task first, and waits for one when there is none. The task queue package waits with
+    // it for the tasks it queued.
+    //
+    pub fn handleNext(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: ?Timers) void {
+        if (self.handleHeldTaskEnd(io, allocator, timers)) {
             return;
         }
         // A timer that comes due while it waits ends the wait, as a turn of JavaScript's event loop runs a timer as well as a message.
         if (self.takeOrTimeout(io, allocator, timers)) |message| {
             self.handleDuringTask(io, allocator, timers, message);
         }
+        const given = timers orelse {
+            return;
+        };
         const services: task_runner.TaskServices = .{
             .task = self.current.?,
             .log = self.log,
         };
-        timers.runDue(io, allocator, &services);
+        given.runDue(io, allocator, &services);
     }
 
     //
@@ -340,31 +355,12 @@ pub const WorkerRuntime = struct {
     }
 
     //
-    // Waits until the target is met. A message that meets it is read at once. Any other message that arrives meanwhile (another
-    // child's end, a cancel) is kept in the order it arrived and read when the task next looks. The timers given run as they come
-    // due while it waits. A wait given no timers runs none, and the timers that came due run at the task's next wait that has them.
+    // Waits until the target is met, acting on each message as it arrives. The timers given run as they come due while it waits. A
+    // wait given no timers runs none, and the timers that came due run at the task's next wait that has them.
     //
     pub fn waitFor(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: ?Timers, target: WaitTarget) void {
         while (!self.met(target)) {
-            if (self.findKept(allocator, target)) |index| {
-                const message = self.kept.orderedRemove(index);
-                self.handleDuringTask(io, allocator, timers, message);
-                continue;
-            }
-            const message = self.takeOrTimeout(io, allocator, timers) orelse {
-                const services: task_runner.TaskServices = .{
-                    .task = self.current.?,
-                    .log = self.log,
-                };
-                timers.?.runDue(io, allocator, &services);
-                continue;
-            };
-            if (self.meets(allocator, message, target)) {
-                self.handleDuringTask(io, allocator, timers, message);
-            }
-            else {
-                self.kept.append(allocator, message) catch @panic("out of memory keeping a message");
-            }
+            self.handleNext(io, allocator, timers);
         }
     }
 
@@ -389,10 +385,9 @@ pub const WorkerRuntime = struct {
             .native_response = request_id,
         });
         const message = self.native_responses.fetchRemove(request_id).?.value;
-        defer allocator.free(message.text);
-        const response_parsed = try std.json.parseFromSlice(worker_messages.INativeAppResponseMessage, allocator, message.text, .{
+        defer message.deinit();
+        const response_parsed = try std.json.parseFromValue(worker_messages.INativeAppResponseMessage, allocator, message.value, .{
             .ignore_unknown_fields = true,
-            .allocate = .alloc_always,
         });
         defer response_parsed.deinit();
         const response = response_parsed.value;
@@ -430,166 +425,60 @@ pub const WorkerRuntime = struct {
     }
 
     //
-    // Whether reading the message would meet the target, or bring it closer: the end of a child it waits for, or the response it
-    // waits for.
-    //
-    fn meets(self: *WorkerRuntime, allocator: std.mem.Allocator, message: Message, target: WaitTarget) bool {
-        const parsed_result = std.json.parseFromSlice(std.json.Value, allocator, message.text, .{}) catch {
-            return false;
-        };
-        defer parsed_result.deinit();
-        const parsed = parsed_result.value;
-        const message_type = worker_messages.typeOf(parsed) orelse {
-            return false;
-        };
-        switch (target) {
-            .native_response => |id| {
-                if (!std.mem.eql(u8, message_type, "native-app-response")) {
-                    return false;
-                }
-                const request_id = json.getInteger(parsed, "requestId") orelse {
-                    return false;
-                };
-                return request_id == @as(i64, @intCast(id));
-            },
-            .child => |id| {
-                if (!std.mem.eql(u8, message_type, "task-completed")) {
-                    return false;
-                }
-                const task_id = json.getString(parsed, "taskId") orelse {
-                    return false;
-                };
-                return std.mem.eql(u8, task_id, id);
-            },
-            .child_slot, .all_children => {
-                if (!std.mem.eql(u8, message_type, "task-completed")) {
-                    return false;
-                }
-                const task_id = json.getString(parsed, "taskId") orelse {
-                    return false;
-                };
-                const context = self.current orelse {
-                    return false;
-                };
-                return context.hasChild(task_id);
-            },
-            .cancelled => {
-                const context = self.current orelse {
-                    return false;
-                };
-                return cancelsSource(allocator, message, context.task_source);
-            },
-        }
-    }
-
-    //
-    // Whether the message is a cancel-tasks message for the source.
-    //
-    fn cancelsSource(allocator: std.mem.Allocator, message: Message, source: []const u8) bool {
-        const parsed_result = std.json.parseFromSlice(std.json.Value, allocator, message.text, .{}) catch {
-            return false;
-        };
-        defer parsed_result.deinit();
-        const parsed = parsed_result.value;
-        const message_type = worker_messages.typeOf(parsed) orelse {
-            return false;
-        };
-        if (!std.mem.eql(u8, message_type, "cancel-tasks")) {
-            return false;
-        }
-        const cancelled = json.getString(parsed, "source") orelse {
-            return false;
-        };
-        return std.mem.eql(u8, cancelled, source);
-    }
-
-    //
-    // The index of the first kept message that meets the target, or null.
-    //
-    fn findKept(self: *WorkerRuntime, allocator: std.mem.Allocator, target: WaitTarget) ?usize {
-        for (self.kept.items, 0..) |message, index| {
-            if (self.meets(allocator, message, target)) {
-                return index;
-            }
-        }
-        return null;
-    }
-
-    //
     // Reads a message while a task runs, when an execute message is a mistake of the main thread's.
     //
     fn handleDuringTask(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: ?Timers, message: Message) void {
         if (self.handleMessage(io, allocator, timers, message)) |execute| {
-            std.debug.panic("a worker running a task was sent another: {s}", .{execute.text});
+            std.debug.panic("a worker running a task was sent another: {s}", .{json.getString(execute.value, "taskId") orelse "no id"});
         }
     }
 
     //
-    // Reads one message from the main thread, as the worker's `onmessage` does in TypeScript, and frees it with the allocator unless
-    // it is kept for later. An execute message is not read here: it is given back, for the caller to run its task.
+    // Acts on one message from the main thread, as the worker's `onmessage` does in TypeScript, and frees it with the allocator. An
+    // execute message is given back parsed, for the caller to run its task and free.
     //
-    fn handleMessage(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: ?Timers, message: Message) ?Message {
-        var keep_text = false;
-        defer if (!keep_text) allocator.free(message.text);
+    fn handleMessage(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: ?Timers, message: Message) ?std.json.Parsed(std.json.Value) {
+        defer allocator.free(message.text);
+        var keep_parsed = false;
         const parsed_result = std.json.parseFromSlice(std.json.Value, allocator, message.text, .{}) catch {
             std.debug.panic("a worker was sent a message that is not JSON: {s}", .{message.text});
         };
-        defer parsed_result.deinit();
+        defer if (!keep_parsed) parsed_result.deinit();
         const parsed = parsed_result.value;
         const message_type = worker_messages.typeOf(parsed) orelse {
             std.debug.panic("a worker was sent a message with no type: {s}", .{message.text});
         };
         if (std.mem.eql(u8, message_type, "execute")) {
-            keep_text = true;
-            return message;
+            keep_parsed = true;
+            return parsed_result;
         }
         if (std.mem.eql(u8, message_type, "cancel-tasks")) {
-            const cancel_parsed = std.json.parseFromSlice(worker_messages.IWorkerCancelTasksMessage, allocator, message.text, .{
-                .ignore_unknown_fields = true,
-                .allocate = .alloc_always,
-            }) catch |err| {
-                std.debug.panic("a worker could not read a cancel-tasks message ({s}): {s}", .{ @errorName(err), message.text });
+            const source = json.getString(parsed, "source") orelse {
+                std.debug.panic("a cancel-tasks message with no source: {s}", .{message.text});
             };
-            defer cancel_parsed.deinit();
-            const cancel = cancel_parsed.value;
             if (self.current) |context| {
-                if (std.mem.eql(u8, context.task_source, cancel.source)) {
+                if (std.mem.eql(u8, context.task_source, source)) {
                     context.cancelled = true;
                 }
             }
-            self.backend.cancelTasks(io, allocator, self.log, cancel.source);
+            self.backend.cancelTasks(io, allocator, self.log, source);
             return null;
         }
         if (std.mem.eql(u8, message_type, "task-completed")) {
-            const completed_parsed = std.json.parseFromSlice(worker_messages.IWorkerTaskCompletedMessage, allocator, message.text, .{
-                .ignore_unknown_fields = true,
-                .allocate = .alloc_always,
-            }) catch |err| {
-                std.debug.panic("a worker could not read a task-completed message ({s}): {s}", .{ @errorName(err), message.text });
-            };
-            defer completed_parsed.deinit();
-            const completed = completed_parsed.value;
-            if (self.current) |context| {
-                const completion = completionOf(allocator, completed.result) catch @panic("out of memory reading a task's end");
-                defer if (completion.result_json) |text| allocator.free(text);
-                _ = context.childEnded(allocator, completed.taskId, completion) catch @panic("out of memory recording a child's end");
-            }
-            // Every wait that reads a task's end has the timers: only the wait for a native call's response may have none, and it reads
-            // nothing but that response (see waitFor).
             const given = timers orelse {
-                std.debug.panic("a worker read a task's end in a wait given no timers: {s}", .{message.text});
+                self.held_task_ends.append(allocator, parsed_result) catch @panic("out of memory holding a task's end");
+                keep_parsed = true;
+                return null;
             };
-            self.backend.notifyTaskCompleted(io, allocator, given, self.log, completed.result) catch |err| {
-                self.log.exception("Error in a task completion callback", err);
-            };
+            self.handleTaskEnd(io, allocator, given, parsed);
             return null;
         }
         if (std.mem.eql(u8, message_type, "native-app-response")) {
             const request_id = json.getInteger(parsed, "requestId") orelse {
                 std.debug.panic("a native-app-response with no request id: {s}", .{message.text});
             };
-            self.native_responses.put(allocator, @intCast(request_id), message) catch @panic("out of memory keeping a response");
-            keep_text = true;
+            self.native_responses.put(allocator, @intCast(request_id), parsed_result) catch @panic("out of memory keeping a response");
+            keep_parsed = true;
             return null;
         }
         if (std.mem.eql(u8, message_type, "shutdown")) {
@@ -600,21 +489,42 @@ pub const WorkerRuntime = struct {
     }
 
     //
+    // Acts on the end of a child task, given its parsed task-completed message: records how the child ended and runs the callbacks
+    // waiting for it.
+    //
+    fn handleTaskEnd(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timers: Timers, message: std.json.Value) void {
+        const completed_parsed = std.json.parseFromValue(worker_messages.IWorkerTaskCompletedMessage, allocator, message, .{
+            .ignore_unknown_fields = true,
+        }) catch |err| {
+            std.debug.panic("a worker could not read a task-completed message ({s}) for task {s}", .{ @errorName(err), json.getString(message, "taskId") orelse "with no id" });
+        };
+        defer completed_parsed.deinit();
+        const completed = completed_parsed.value;
+        if (self.current) |context| {
+            const completion = completionOf(allocator, completed.result) catch @panic("out of memory reading a task's end");
+            defer if (completion.result_json) |text| allocator.free(text);
+            _ = context.childEnded(allocator, completed.taskId, completion) catch @panic("out of memory recording a child's end");
+        }
+        self.backend.notifyTaskCompleted(io, allocator, timers, self.log, completed.result) catch |err| {
+            self.log.exception("Error in a task completion callback", err);
+        };
+    }
+
+    //
     // Runs the task of an execute message to its end on this thread and sends the main thread how it ended, as `executeTask` does
     // in TypeScript. A task never ends while one of its children is still running. The allocator is the worker's own, which the
-    // message's text was taken with and is freed with. The task allocates with an arena of its own, freed when it ends: the messages
-    // the worker keeps, the native call responses and the registrations of its task queues are allocated with it while it runs.
+    // message was parsed with. The task allocates with an arena of its own, freed when it ends.
     //
-    pub fn executeTask(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timer_list: *TimerList, execute: Message) void {
-        defer {
-            allocator.free(execute.text);
-        }
+    pub fn executeTask(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timer_list: *TimerList, execute: std.json.Parsed(std.json.Value)) void {
+        defer execute.deinit();
         // What the task keeps while it runs, from its messages to its native-call responses, lives here and is freed when the task ends.
         var task_arena_state = std.heap.ArenaAllocator.init(allocator);
         defer task_arena_state.deinit();
         const task_arena = task_arena_state.allocator();
-        var message_parsed = worker_messages.decode(worker_messages.IWorkerMessage, task_arena, execute.text) catch |err| {
-            std.debug.panic("a worker could not read an execute message ({s}): {s}", .{ @errorName(err), execute.text });
+        var message_parsed = std.json.parseFromValue(worker_messages.IWorkerMessage, task_arena, execute.value, .{
+            .ignore_unknown_fields = true,
+        }) catch |err| {
+            std.debug.panic("a worker could not read an execute message ({s}) for task {s}", .{ @errorName(err), json.getString(execute.value, "taskId") orelse "with no id" });
         };
         defer message_parsed.deinit();
         const message = message_parsed.value;
@@ -648,14 +558,18 @@ pub const WorkerRuntime = struct {
         self.current = null;
         task.deinit(allocator);
         // What the task allocated is freed with its task_arena, so nothing the worker keeps may point into it after: a timer the task set
-        // and did not clear holds pointers into the task, so it never runs, the registrations of its task queues are forgotten and
-        // the messages kept while it ran are moved back to the worker's allocator.
+        // and did not clear holds pointers into the task, so it never runs, and the registrations of its task queues are forgotten,
+        // which leaves the held ends of child tasks with no callback to run.
         timer_list.clearAll();
         self.backend.forgetAll(allocator);
+        for (self.held_task_ends.items) |held| {
+            held.deinit();
+        }
+        self.held_task_ends.clearAndFree(allocator);
         std.debug.assert(self.native_responses.count() == 0);
         var response_iterator = self.native_responses.valueIterator();
         while (response_iterator.next()) |response| {
-            allocator.free(response.text);
+            response.deinit();
         }
         self.native_responses.deinit(allocator);
         self.native_responses = .empty;
@@ -711,7 +625,7 @@ pub const WorkerRuntime = struct {
     //
     fn run(self: *WorkerRuntime, io: std.Io, allocator: std.mem.Allocator, timer_list: *TimerList) void {
         while (!self.shutdown_requested) {
-            const message = if (self.kept.items.len > 0) self.kept.orderedRemove(0) else self.queue.take(io, allocator, .none) orelse {
+            const message = self.queue.take(io, allocator, .none) orelse {
                 return;
             };
             if (self.handleMessage(io, allocator, timer_list.interface(), message)) |execute| {
@@ -799,7 +713,7 @@ fn initWorker(queue: *MessageQueue, main_queue: *MessageQueue, id: u32, tasks: [
             .worker_id = id,
         },
         .tasks = tasks,
-        .kept = .empty,
+        .held_task_ends = .empty,
         .current = null,
         .shutdown_requested = false,
         .next_request_id = 1,
@@ -818,13 +732,10 @@ fn initWorker(queue: *MessageQueue, main_queue: *MessageQueue, id: u32, tasks: [
         .function = waitFromBackend,
     }, runtime.uuid_generator);
     defer {
-        for (runtime.kept.items) |message| {
-            allocator.free(message.text);
-        }
-        runtime.kept.deinit(allocator);
+        runtime.held_task_ends.deinit(allocator);
         var response_iterator = runtime.native_responses.valueIterator();
         while (response_iterator.next()) |response| {
-            allocator.free(response.text);
+            response.deinit();
         }
         runtime.native_responses.deinit(allocator);
         runtime.backend.deinit(allocator);

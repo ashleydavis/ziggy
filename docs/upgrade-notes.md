@@ -2,6 +2,10 @@
 
 What an app has to change to move to each version of Ziggy, newest first. The `/ziggy:upgrade` Claude Code command reads this, along with the release notes. A version with nothing listed needs no change to the app beyond taking the new version.
 
+## v0.0.38
+
+- **A task handler handles its messages with `services.handleMessages(io, allocator, timers)`, and `isCancelled()` and `checkCancelled()` take no arguments.** They return whether a cancel has been handled. Call `handleMessages` before each check, or a task that never waits for a child does not learn of its cancel. It also runs the completion callbacks of child tasks that ended. Where those callbacks must not run, pass `null` for the timers, which leaves them for the task's next wait.
+
 ## v0.0.37
 
 - **The limit on child tasks one task may have in flight is now set in the app declaration, for every platform.** Add `.child_tasks_max = .{ .desktop = 10, .mobile = 2 }` to `ziggy.core.App` to choose it. An app that leaves it out gets those numbers.
