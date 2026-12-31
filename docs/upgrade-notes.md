@@ -2,6 +2,12 @@
 
 What an app has to change to move to each version of Ziggy, newest first. The `/ziggy:upgrade` Claude Code command reads this, along with the release notes. A version with nothing listed needs no change to the app beyond taking the new version.
 
+## v0.0.39
+
+- **New, and optional:** a shortcut can be on any character a key types, such as `CmdOrCtrl+/`, with any modifiers, and on `Insert`, `PrintScreen`, `Pause`, `ScrollLock`, `NumLock`, `CapsLock` and `ContextMenu`. The remote control command `press-key` presses them too. See [Menus](user-guide/menus.md#keyboard-shortcuts).
+- **`error.ModifierWithQuestionMark` is gone from the shortcut parser's errors,** because `?` takes modifiers like any other character. Code that names it removes it.
+- **`press-key` replies once the page has handled the key.** A test needs no wait of its own between a key press and the next command. A key the page never gets is an error reply, where it was a success.
+
 ## v0.0.38
 
 - **A task handler handles its messages with `services.handleMessages(io, allocator, timers)`, and `isCancelled()` and `checkCancelled()` take no arguments.** They return whether a cancel has been handled. Call `handleMessages` before each check, or a task that never waits for a child does not learn of its cancel. It also runs the completion callbacks of child tasks that ended. Where those callbacks must not run, pass `null` for the timers, which leaves them for the task's next wait.

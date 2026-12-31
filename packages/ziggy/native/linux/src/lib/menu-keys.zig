@@ -47,24 +47,35 @@ const named_keys = [_]struct {
     .{ .core_name = "pagedown", .gdk_name = "Page_Down" },
     .{ .core_name = "delete", .gdk_name = "Delete" },
     .{ .core_name = "backspace", .gdk_name = "BackSpace" },
+    .{ .core_name = "insert", .gdk_name = "Insert" },
+    .{ .core_name = "printscreen", .gdk_name = "Print" },
+    .{ .core_name = "pause", .gdk_name = "Pause" },
+    .{ .core_name = "scrolllock", .gdk_name = "Scroll_Lock" },
+    .{ .core_name = "numlock", .gdk_name = "Num_Lock" },
+    .{ .core_name = "capslock", .gdk_name = "Caps_Lock" },
+    .{ .core_name = "contextmenu", .gdk_name = "Menu" },
 };
 
 //
-// The GDK name for a key the core named: a letter or digit stays as it is, f12 becomes F12, ? is the keysym question, and the rest
-// are looked up. The name is written into the buffer, NUL terminated, and the slice returned excludes the NUL.
+// Returns the code point of a key the core wrote as the character it types, which gdk_unicode_to_keyval turns into a keyval, or null for
+// a key the core wrote as a name.
+//
+pub fn character_code_point(core_key: []const u8) ?u21 {
+    std.debug.assert(core_key.len != 0);
+    // Every name is ASCII and longer than one byte.
+    if (core_key.len > 1 and std.ascii.isAscii(core_key[0])) {
+        return null;
+    }
+    return std.unicode.utf8Decode(core_key) catch {
+        std.debug.panic("the core wrote a key that is not one UTF-8 character: {s}", .{core_key});
+    };
+}
+
+//
+// The GDK name for a key the core wrote as a name: f12 becomes F12, and the rest are looked up. The name is written into the buffer, NUL
+// terminated, and the slice returned excludes the NUL.
 //
 pub fn gdkKeyName(buffer: *[32]u8, core_key: []const u8) error{UnknownKey}![:0]const u8 {
-    // ? stands for no single keyval name: the keysym is "question".
-    if (std.mem.eql(u8, core_key, "?")) {
-        @memcpy(buffer[0..8], "question");
-        buffer[8] = 0;
-        return buffer[0..8 :0];
-    }
-    if (core_key.len == 1) {
-        buffer[0] = core_key[0];
-        buffer[1] = 0;
-        return buffer[0..1 :0];
-    }
     if (core_key.len >= 2 and core_key[0] == 'f' and std.ascii.isDigit(core_key[1])) {
         buffer[0] = 'F';
         @memcpy(buffer[1..core_key.len], core_key[1..]);

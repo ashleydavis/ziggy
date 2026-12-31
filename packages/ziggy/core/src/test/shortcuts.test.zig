@@ -92,6 +92,23 @@ test "makeShortcut builds one entry from an action and its shortcut" {
     try std.testing.expect(entry.shiftOptional);
 }
 
+test "makeShortcut matches any character by what it types, with modifiers too" {
+    const slash = comptime shortcuts_lib.makeShortcut("shortcuts", "Ctrl+/", false);
+    try std.testing.expectEqualStrings("/", slash.key);
+    try std.testing.expectEqualStrings("", slash.code);
+    try std.testing.expect(slash.ctrl);
+    try std.testing.expect(slash.shiftOptional);
+    try std.testing.expect(!slash.text_box);
+    const accented = comptime shortcuts_lib.makeShortcut("accented", "Alt+é", false);
+    try std.testing.expectEqualStrings("é", accented.key);
+    try std.testing.expect(accented.shiftOptional);
+    const insert = comptime shortcuts_lib.makeShortcut("insert", "Shift+Insert", false);
+    try std.testing.expectEqualStrings("Insert", insert.code);
+    try std.testing.expectEqualStrings("", insert.key);
+    try std.testing.expect(insert.shift);
+    try std.testing.expect(!insert.shiftOptional);
+}
+
 test "shortcut_list holds every shortcut of the actions, with Ctrl too" {
     const entries = comptime shortcuts_lib.shortcut_list(&.{}, actions);
     try std.testing.expectEqual(@as(usize, 11), entries.len);

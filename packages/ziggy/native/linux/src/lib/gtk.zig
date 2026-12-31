@@ -296,6 +296,7 @@ pub extern fn gtk_widget_add_accelerator(widget: *GtkWidget, accel_signal: [*:0]
 pub extern fn gtk_window_fullscreen(window: *GtkWindow) void;
 pub extern fn gtk_window_unfullscreen(window: *GtkWindow) void;
 pub extern fn gdk_keyval_from_name(keyval_name: [*:0]const u8) c_uint;
+pub extern fn gdk_unicode_to_keyval(wc: u32) c_uint;
 pub extern fn webkit_web_view_reload(web_view: *WebKitWebView) void;
 pub extern fn webkit_web_view_get_zoom_level(web_view: *WebKitWebView) f64;
 pub extern fn webkit_web_view_set_zoom_level(web_view: *WebKitWebView, zoom_level: f64) void;

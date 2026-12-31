@@ -565,6 +565,14 @@ test "the press-key command has the native app press the key" {
     native_app.sendMessage(std.testing.allocator, "{\"kind\":\"system\",\"name\":\"test-ui-ready\",\"data\":null}");
     var client = Client.init(&server, "{\"command\":\"press-key\",\"key\":\"Escape\"}");
     try client.start();
+    // The page is told to watch for the key before it is pressed, and is asked for the result after.
+    try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"data\":{\"requestId\":1,\"command\":{\"command\":\"watch-key-press\"}}");
+    const early_keys = try native_app.pressedKeys(std.testing.io, std.testing.allocator);
+    defer std.testing.allocator.free(early_keys);
+    try std.testing.expectEqualStrings("", early_keys);
+    native_app.sendMessage(std.testing.allocator, "{\"kind\":\"system\",\"name\":\"test-result\",\"data\":{\"requestId\":1,\"result\":{\"ok\":true}}}");
+    try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"data\":{\"requestId\":2,\"command\":{\"command\":\"wait-key-press\"}}");
+    native_app.sendMessage(std.testing.allocator, "{\"kind\":\"system\",\"name\":\"test-result\",\"data\":{\"requestId\":2,\"result\":{\"ok\":true}}}");
     client.finish();
     defer if (client.response) |text| std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("{\"ok\":true}", client.response.?);
@@ -585,6 +593,8 @@ test "the press-key command replies with the reason when the native app cannot p
     native_app.sendMessage(std.testing.allocator, "{\"kind\":\"system\",\"name\":\"test-ui-ready\",\"data\":null}");
     var client = Client.init(&server, "{\"command\":\"press-key\",\"key\":\"F24\"}");
     try client.start();
+    try native_app.expectMessageContaining(std.testing.io, std.testing.allocator, "\"data\":{\"requestId\":1,\"command\":{\"command\":\"watch-key-press\"}}");
+    native_app.sendMessage(std.testing.allocator, "{\"kind\":\"system\",\"name\":\"test-result\",\"data\":{\"requestId\":1,\"result\":{\"ok\":true}}}");
     client.finish();
     defer if (client.response) |text| std.testing.allocator.free(text);
     try std.testing.expectEqualStrings("{\"error\":\"no such key\"}", client.response.?);

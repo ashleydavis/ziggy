@@ -1,10 +1,14 @@
 const std = @import("std");
 const menu_keys = @import("../lib/menu-keys.zig");
 
-test "a letter or digit keeps its name" {
-    var buffer: [32]u8 = undefined;
-    try std.testing.expectEqualStrings("i", try menu_keys.gdkKeyName(&buffer, "i"));
-    try std.testing.expectEqualStrings("0", try menu_keys.gdkKeyName(&buffer, "0"));
+test "a character key gives its code point and a named key gives none" {
+    try std.testing.expectEqual(@as(?u21, 'i'), menu_keys.character_code_point("i"));
+    try std.testing.expectEqual(@as(?u21, '0'), menu_keys.character_code_point("0"));
+    try std.testing.expectEqual(@as(?u21, '/'), menu_keys.character_code_point("/"));
+    try std.testing.expectEqual(@as(?u21, '?'), menu_keys.character_code_point("?"));
+    try std.testing.expectEqual(@as(?u21, 0xE9), menu_keys.character_code_point("é"));
+    try std.testing.expectEqual(@as(?u21, null), menu_keys.character_code_point("enter"));
+    try std.testing.expectEqual(@as(?u21, null), menu_keys.character_code_point("f1"));
 }
 
 test "a function key gets a capital F" {
@@ -19,6 +23,9 @@ test "named keys become the names GDK knows" {
     try std.testing.expectEqualStrings("Return", try menu_keys.gdkKeyName(&buffer, "enter"));
     try std.testing.expectEqualStrings("Page_Down", try menu_keys.gdkKeyName(&buffer, "pagedown"));
     try std.testing.expectEqualStrings("BackSpace", try menu_keys.gdkKeyName(&buffer, "backspace"));
+    try std.testing.expectEqualStrings("Print", try menu_keys.gdkKeyName(&buffer, "printscreen"));
+    try std.testing.expectEqualStrings("Caps_Lock", try menu_keys.gdkKeyName(&buffer, "capslock"));
+    try std.testing.expectEqualStrings("Menu", try menu_keys.gdkKeyName(&buffer, "contextmenu"));
 }
 
 test "an unknown key is an error" {
@@ -40,11 +47,6 @@ test "the masks before a modifier are OR'd" {
     try std.testing.expectEqual(@as(c_uint, 0), menu_keys.modifier_mask_before(&.{ control, shift }, 0));
     try std.testing.expectEqual(control, menu_keys.modifier_mask_before(&.{ control, shift }, 1));
     try std.testing.expectEqual(control | shift, menu_keys.modifier_mask_before(&.{ control, shift }, 2));
-}
-
-test "? is the keysym question" {
-    var buffer: [32]u8 = undefined;
-    try std.testing.expectEqualStrings("question", try menu_keys.gdkKeyName(&buffer, "?"));
 }
 
 test "the modifier bits become GDK's flags" {

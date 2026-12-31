@@ -53,10 +53,17 @@ const named_key_dom = [_]NamedKeyDom{
     .{ .name = "pagedown", .dom_key = "PageDown", .dom_code = "PageDown", .text = "" },
     .{ .name = "delete", .dom_key = "Delete", .dom_code = "Delete", .text = "" },
     .{ .name = "backspace", .dom_key = "Backspace", .dom_code = "Backspace", .text = "" },
+    .{ .name = "insert", .dom_key = "Insert", .dom_code = "Insert", .text = "" },
+    .{ .name = "printscreen", .dom_key = "PrintScreen", .dom_code = "PrintScreen", .text = "" },
+    .{ .name = "pause", .dom_key = "Pause", .dom_code = "Pause", .text = "" },
+    .{ .name = "scrolllock", .dom_key = "ScrollLock", .dom_code = "ScrollLock", .text = "" },
+    .{ .name = "numlock", .dom_key = "NumLock", .dom_code = "NumLock", .text = "" },
+    .{ .name = "capslock", .dom_key = "CapsLock", .dom_code = "CapsLock", .text = "" },
+    .{ .name = "contextmenu", .dom_key = "ContextMenu", .dom_code = "ContextMenu", .text = "" },
 };
 
 //
-// The named key's DOM names, or null for a letter, a digit or a function key.
+// The named key's DOM names, or null for a character or a function key.
 //
 fn findNamedKey(key_name: []const u8) ?NamedKeyDom {
     for (named_key_dom) |named| {
@@ -90,7 +97,7 @@ pub fn has_char_event(modifiers: u32, key_name: []const u8) bool {
     if (modifiers & (accelerator.modifier_control | accelerator.modifier_alt | accelerator.modifier_windows) != 0) {
         return false;
     }
-    if (key_name.len == 1) {
+    if (accelerator.is_character_key(key_name)) {
         return true;
     }
     if (findNamedKey(key_name)) |named| {
@@ -169,8 +176,8 @@ pub fn key_event_params(buffer: []u8, kind: KeyEventKind, binding: accelerator.B
         try writer.writeByte('"');
         text = key_name;
     }
-    else if (key_name.len == 1) {
-        // A character with no code of its own, such as ?.
+    else if (accelerator.is_character_key(key_name)) {
+        // A character whose physical key changes with the layout, such as / or é, so it has no code here.
         try writer.writeAll(",\"key\":");
         try writeJsonString(&writer, key_name);
         try writer.writeAll(",\"code\":\"\"");

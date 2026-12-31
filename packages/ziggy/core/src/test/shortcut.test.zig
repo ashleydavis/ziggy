@@ -97,14 +97,54 @@ test "the same key press counts Plus and Equal as one key" {
     try std.testing.expectEqual(command_or_control == shortcut_lib.modifier_ctrl, shortcut_lib.is_same_key_press(try shortcut_lib.parse("Ctrl+S"), try shortcut_lib.parse("CmdOrCtrl+S")));
 }
 
-test "? is a key, with no modifiers" {
+test "any printable character is a key, with any modifiers" {
     const parsed = try shortcut_lib.parse("?");
     try std.testing.expectEqual(@as(u32, 0), parsed.modifiers);
     try std.testing.expectEqualStrings("?", keyText(&parsed));
-    try std.testing.expectError(error.ModifierWithQuestionMark, shortcut_lib.parse("Ctrl+?"));
-    try std.testing.expectError(error.ModifierWithQuestionMark, shortcut_lib.parse("Shift+?"));
-    try std.testing.expectError(error.ModifierWithQuestionMark, shortcut_lib.parse("Alt+?"));
-    try std.testing.expectError(error.ModifierWithQuestionMark, shortcut_lib.parse("CmdOrCtrl+?"));
+    const control_slash = try shortcut_lib.parse("Ctrl+/");
+    try std.testing.expectEqual(shortcut_lib.modifier_ctrl, control_slash.modifiers);
+    try std.testing.expectEqualStrings("/", keyText(&control_slash));
+    const shift_question_mark = try shortcut_lib.parse("Shift+?");
+    try std.testing.expectEqual(shortcut_lib.modifier_shift, shift_question_mark.modifiers);
+    try std.testing.expectEqualStrings("?", keyText(&shift_question_mark));
+    for ([_][]const u8{ "/", "\\", ";", "'", "\"", "[", "]", ",", ".", "`", "~", "!", "@", "#", "é", "ß", "€", "я", "😀" }) |character| {
+        try std.testing.expectEqualStrings(character, keyText(&(try shortcut_lib.parse(character))));
+    }
+}
+
+test "a character that has a name parses to its name" {
+    try std.testing.expectEqualStrings("plus", keyText(&(try shortcut_lib.parse("+"))));
+    try std.testing.expectEqualStrings("minus", keyText(&(try shortcut_lib.parse("-"))));
+    try std.testing.expectEqualStrings("equal", keyText(&(try shortcut_lib.parse("="))));
+    try std.testing.expectEqualStrings("space", keyText(&(try shortcut_lib.parse(" "))));
+    const control_plus = try shortcut_lib.parse("Ctrl++");
+    try std.testing.expectEqual(shortcut_lib.modifier_ctrl, control_plus.modifiers);
+    try std.testing.expectEqualStrings("plus", keyText(&control_plus));
+    try std.testing.expect(shortcut_lib.is_same_key_press(try shortcut_lib.parse("Ctrl+-"), try shortcut_lib.parse("Ctrl+Minus")));
+}
+
+test "keys that type no character are read and shown by name" {
+    var buffer: [64]u8 = undefined;
+    for ([_][]const u8{ "Insert", "PrintScreen", "Pause", "ScrollLock", "NumLock", "CapsLock", "ContextMenu" }) |name| {
+        try std.testing.expectEqualStrings(name, try shortcut_lib.writeDisplayText(&buffer, try shortcut_lib.parse(name), .linux));
+    }
+}
+
+test "text that is not one printable character or a key's name is not a key" {
+    try std.testing.expectError(error.UnknownKey, shortcut_lib.parse("//"));
+    try std.testing.expectError(error.UnknownKey, shortcut_lib.parse("éé"));
+    try std.testing.expectError(error.UnknownKey, shortcut_lib.parse("\n"));
+    try std.testing.expectError(error.UnknownKey, shortcut_lib.parse("\x7f"));
+    try std.testing.expectError(error.UnknownKey, shortcut_lib.parse("\xc2\x80"));
+    try std.testing.expectError(error.UnknownKey, shortcut_lib.parse("\xff"));
+    try std.testing.expectError(error.UnknownKey, shortcut_lib.parse("A++"));
+}
+
+test "writeDisplayText writes a character as it is" {
+    var buffer: [16]u8 = undefined;
+    try std.testing.expectEqualStrings("Ctrl+/", try shortcut_lib.writeDisplayText(&buffer, try shortcut_lib.parse("Ctrl+/"), .linux));
+    try std.testing.expectEqualStrings("⌘/", try shortcut_lib.writeDisplayText(&buffer, try shortcut_lib.parse("Cmd+/"), .macos));
+    try std.testing.expectEqualStrings("Ctrl+é", try shortcut_lib.writeDisplayText(&buffer, try shortcut_lib.parse("Ctrl+é"), .windows));
 }
 
 test "writeDisplayText writes ? on every platform" {

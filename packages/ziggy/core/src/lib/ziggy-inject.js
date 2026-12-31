@@ -178,9 +178,75 @@
         }
     }
 
+    // The key press the remote control's press-key command is making, or null when there is none: whether the page has handled it, and
+    // the id of the test command waiting for that, or null when none is waiting yet.
+    var watchedKeyPress = null;
+
+    // Sends the result of a test command this script performs itself.
+    function sendKeyPressResult(requestId) {
+        postSystem("test-result", {
+            requestId: requestId,
+            result: {
+                ok: true,
+            },
+        });
+    }
+
+    // Performs the two test commands press-key sends the page itself, and returns whether the command was one of them. The app's own
+    // test command listener never sees them. watch-key-press comes before the native app presses the key, and wait-key-press after it:
+    // its result is sent once the page has handled the key. A page with nothing to wait for has loaded since the press, so the key
+    // reloaded it and has been handled.
+    function performKeyPressCommand(message) {
+        var name = message.data.command && message.data.command.command;
+        if (name === "watch-key-press") {
+            watchedKeyPress = {
+                handled: false,
+                requestId: null,
+            };
+            sendKeyPressResult(message.data.requestId);
+            return true;
+        }
+        if (name === "wait-key-press") {
+            if (watchedKeyPress === null || watchedKeyPress.handled) {
+                watchedKeyPress = null;
+                sendKeyPressResult(message.data.requestId);
+            }
+            else {
+                watchedKeyPress.requestId = message.data.requestId;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    // Marks the watched key press as handled once every keydown listener and the web view's own work for the key have run, which the
+    // timer waits for. A shortcut's message to the core is posted before the result is, so the core and the native app do the
+    // shortcut's work, such as a copy, before they pass on the next test command. The keydown of a modifier key is the start of the
+    // press and not its key, so it is ignored.
+    function onWatchedKeyDown(event) {
+        var watched = watchedKeyPress;
+        if (watched === null || ["Control", "Shift", "Alt", "Meta", "OS", "Super"].indexOf(event.key) >= 0) {
+            return;
+        }
+        window.setTimeout(function () {
+            watched.handled = true;
+            if (watched.requestId !== null) {
+                watchedKeyPress = null;
+                sendKeyPressResult(watched.requestId);
+            }
+        }, 0);
+    }
+
+    // The listener is on window in the capture phase and is added before the page's own scripts run, so no listener of the page's can
+    // keep the key from it.
+    window.addEventListener("keydown", onWatchedKeyDown, true);
+
     function receiveSystemEvent(message) {
         if (message.name === "action") {
             runActionHandler(message.data.action);
+            return;
+        }
+        if (message.name === "test-command" && performKeyPressCommand(message)) {
             return;
         }
         var callbacks = systemListeners.get(message.name) || [];
@@ -327,7 +393,7 @@
         var keyMatches;
         if (shortcut.key.length > 0) {
             var typed = String(event.key).toLowerCase();
-            keyMatches = typed === shortcut.key || (shortcut.key === "+" && event.key === "=");
+            keyMatches = typed === shortcut.key.toLowerCase() || (shortcut.key === "+" && event.key === "=");
         }
         else {
             keyMatches = event.code === shortcut.code;

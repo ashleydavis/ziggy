@@ -34,6 +34,7 @@ interface IFakeWindow {
     };
     __ziggyReceive?: (message: object) => void;
     addEventListener?: (type: string, listener: IEventListener, capture: boolean) => void;
+    setTimeout?: (callback: () => void, milliseconds: number) => void;
     DataTransfer?: new () => IFakeDataTransfer;
     DragEvent?: new (type: string, init: object) => IFakeDropEvent;
     File?: new (parts: unknown[], name: string) => { name: string; size: number };
@@ -155,15 +156,25 @@ interface IFakeKeyEvent {
 }
 
 //
-// A window that records the keydown listener the script registers in the bubbling phase.
+// A window that records the keydown listeners the script registers in the bubbling and the capture phase.
 //
-function windowForKeys(posted: string[]): IFakeWindow & { keyListeners: IEventListener[] } {
+function windowForKeys(posted: string[]): IFakeWindow & { keyListeners: IEventListener[]; captureKeyListeners: IEventListener[] } {
     const keyListeners: IEventListener[] = [];
-    const fakeWindow = windowWithWebkit(posted) as IFakeWindow & { keyListeners: IEventListener[] };
+    const captureKeyListeners: IEventListener[] = [];
+    const fakeWindow = windowWithWebkit(posted) as IFakeWindow & { keyListeners: IEventListener[]; captureKeyListeners: IEventListener[] };
     fakeWindow.keyListeners = keyListeners;
+    fakeWindow.captureKeyListeners = captureKeyListeners;
+    fakeWindow.setTimeout = (callback, milliseconds) => {
+        setTimeout(callback, milliseconds);
+    };
     fakeWindow.addEventListener = (type, listener, capture) => {
-        if (type === "keydown" && !capture) {
-            keyListeners.push(listener);
+        if (type === "keydown") {
+            if (capture) {
+                captureKeyListeners.push(listener);
+            }
+            else {
+                keyListeners.push(listener);
+            }
         }
     };
     return fakeWindow;
@@ -196,7 +207,7 @@ function makeKeyEvent(path: object[], options: Partial<IFakeKeyEvent>): IFakeKey
 //
 // Injects the script, gives the shortcut request its reply and lets the reply's handler run.
 //
-async function injectWithShortcuts(posted: string[], shortcuts: object[]): Promise<IFakeWindow & { keyListeners: IEventListener[] }> {
+async function injectWithShortcuts(posted: string[], shortcuts: object[]): Promise<IFakeWindow & { keyListeners: IEventListener[]; captureKeyListeners: IEventListener[] }> {
     const fakeWindow = windowForKeys(posted);
     inject(fakeWindow);
     fakeWindow.__ziggyReceive!({ id: 1, ok: true, data: shortcuts });
@@ -908,6 +919,32 @@ describe("ziggy-inject", () => {
         expect(event.prevented).toBe(false);
     });
 
+    test("a shortcut on any other character runs from whichever key types it, with its modifiers", async () => {
+        const slashShortcut = { action: "slash", standard: false, text_box: false, code: "", ctrl: true, alt: false, shift: false, meta: false, shiftOptional: true, key: "/" };
+        for (const options of [{ key: "/", code: "Slash", ctrlKey: true }, { key: "/", code: "Digit7", ctrlKey: true, shiftKey: true }]) {
+            const fakeWindow = await injectWithShortcuts([], [slashShortcut]);
+            const event = makeKeyEvent([{ tagName: "TEXTAREA" }], options);
+            fakeWindow.keyListeners[0](event);
+            expect(event.prevented).toBe(true);
+        }
+        const fakeWindow = await injectWithShortcuts([], [slashShortcut]);
+        const event = makeKeyEvent([{ tagName: "BODY" }], { key: "/", code: "Slash" });
+        fakeWindow.keyListeners[0](event);
+        expect(event.prevented).toBe(false);
+    });
+
+    test("a letter outside A to Z matches in either case, however the shortcut is written", async () => {
+        for (const shortcutKey of ["é", "É"]) {
+            for (const typedKey of ["é", "É"]) {
+                const accentedShortcut = { action: "accented", standard: false, text_box: true, code: "", ctrl: false, alt: false, shift: false, meta: false, shiftOptional: true, key: shortcutKey };
+                const fakeWindow = await injectWithShortcuts([], [accentedShortcut]);
+                const event = makeKeyEvent([{ tagName: "BODY" }], { key: typedKey, code: "Digit2" });
+                fakeWindow.keyListeners[0](event);
+                expect(event.prevented).toBe(true);
+            }
+        }
+    });
+
     test("a code-matched entry ignores the event's key", async () => {
         const posted: string[] = [];
         const fakeWindow = await injectWithShortcuts(posted, [escapeShortcut]);
@@ -952,5 +989,48 @@ describe("ziggy-inject", () => {
         const event = makeKeyEvent([{ tagName: "BODY" }], { key: "Escape", code: "Escape" });
         fakeWindow.keyListeners[0](event);
         expect(event.prevented).toBe(false);
+    });
+
+    test("press-key's result is sent after the page has handled the key and posted its shortcut", async () => {
+        const posted: string[] = [];
+        const fakeWindow = await injectWithShortcuts(posted, [
+            { action: "copy", standard: true, text_box: false, code: "", ctrl: true, alt: false, shift: false, meta: false, shiftOptional: false, key: "c" },
+        ]);
+        const appCommands: object[] = [];
+        fakeWindow.ziggy!.onTestCommand((data: object) => appCommands.push(data));
+        posted.length = 0;
+        fakeWindow.__ziggyReceive!({ kind: "system", name: "test-command", data: { requestId: 1, command: { command: "watch-key-press" } } });
+        fakeWindow.__ziggyReceive!({ kind: "system", name: "test-command", data: { requestId: 2, command: { command: "wait-key-press" } } });
+        const watchResult = { kind: "system", name: "test-result", data: { requestId: 1, result: { ok: true } } };
+        expect(posted.map(text => JSON.parse(text))).toEqual([watchResult]);
+
+        // The modifier key's own keydown is not the key.
+        fakeWindow.captureKeyListeners[0](makeKeyEvent([{ tagName: "BODY" }], { key: "Control", ctrlKey: true }));
+        await new Promise(resolve => setTimeout(resolve, 5));
+        expect(posted.length).toBe(1);
+
+        const event = makeKeyEvent([{ tagName: "BODY" }], { key: "c", ctrlKey: true });
+        fakeWindow.captureKeyListeners[0](event);
+        fakeWindow.keyListeners[0](event);
+        await new Promise(resolve => setTimeout(resolve, 5));
+        expect(posted.map(text => JSON.parse(text))).toEqual([
+            watchResult,
+            { kind: "system", name: "run-action", data: { action: "copy" } },
+            { kind: "system", name: "test-result", data: { requestId: 2, result: { ok: true } } },
+        ]);
+        expect(appCommands).toEqual([]);
+    });
+
+    test("press-key's result is sent at once when the page has already handled the key, or has loaded since", async () => {
+        const posted: string[] = [];
+        const fakeWindow = await injectWithShortcuts(posted, []);
+        fakeWindow.__ziggyReceive!({ kind: "system", name: "test-command", data: { requestId: 1, command: { command: "watch-key-press" } } });
+        fakeWindow.captureKeyListeners[0](makeKeyEvent([{ tagName: "BODY" }], { key: "a" }));
+        await new Promise(resolve => setTimeout(resolve, 5));
+        posted.length = 0;
+        for (const requestId of [2, 3]) {
+            fakeWindow.__ziggyReceive!({ kind: "system", name: "test-command", data: { requestId, command: { command: "wait-key-press" } } });
+        }
+        expect(posted.map(text => JSON.parse(text).data.requestId)).toEqual([2, 3]);
     });
 });

@@ -31,8 +31,8 @@ pub const BrowserShortcut = struct {
     meta: bool,
     // Whether Shift may be held or not, because the key's character needs Shift on some keyboard layouts and not on others.
     shiftOptional: bool,
-    // The character the key press's KeyboardEvent.key must give, lower-cased, for a key that sits on a different physical key on each
-    // layout: "+", "-", "=" or "?" for those keys, a letter or a digit otherwise. Empty for a key matched by its code.
+    // The character the key press's KeyboardEvent.key must give, in any case, for a key that types a character, because the character
+    // sits on a different physical key on each layout. Empty for a key matched by its code.
     key: []const u8,
 };
 
@@ -69,7 +69,7 @@ pub fn makeShortcut(comptime action: []const u8, comptime shortcut: []const u8, 
     std.debug.assert(key.len != 0);
     std.debug.assert(action.len != 0);
     if (parsed.modifiers & shortcut_lib.modifier_shift != 0 and layout_decides_shift(key)) {
-        @compileError("ziggy: the shortcut \"" ++ shortcut ++ "\" has Shift with a key whose character the keyboard layout puts on Shift or not, so it cannot be matched on every layout. Add Ctrl, Alt or Cmd.");
+        @compileError("ziggy: the shortcut \"" ++ shortcut ++ "\" has Shift with a key whose character the keyboard layout puts on Shift or not, so it cannot be matched on every layout. Leave Shift out and write the character the key press types.");
     }
     const character = key_character(key);
     return .{
@@ -87,21 +87,18 @@ pub fn makeShortcut(comptime action: []const u8, comptime shortcut: []const u8, 
 }
 
 //
-// The lower-cased character a key press's KeyboardEvent.key must give for a parsed key that sits on a different physical key on each
-// layout: a letter or a digit as it is, "+", "-", "=" or "?" for Plus, Minus, Equal and ?, and null for a named key or a function key,
-// which is matched by its code.
+// The character a key press's KeyboardEvent.key must give for a parsed key that types one: the character as the parser wrote it, "+",
+// "-" or "=" for Plus, Minus and Equal, and null for any other named key or a function key, which is matched by its code.
 //
 pub fn key_character(comptime key: []const u8) ?[]const u8 {
     std.debug.assert(key.len != 0);
     std.debug.assert(key.len <= 16);
-    if (key.len == 1 and std.ascii.isAlphabetic(key[0])) {
+    if (key.len == 1) {
         return key;
     }
-    if (key.len == 1 and std.ascii.isDigit(key[0])) {
+    // Every name is ASCII, so a first byte above it starts a character of more than one byte.
+    if (!std.ascii.isAscii(key[0])) {
         return key;
-    }
-    if (std.mem.eql(u8, key, "?")) {
-        return "?";
     }
     if (std.mem.eql(u8, key, "plus")) {
         return "+";
@@ -116,8 +113,9 @@ pub fn key_character(comptime key: []const u8) ?[]const u8 {
 }
 
 //
-// Whether the keyboard layout decides whether Shift is held for the key: true for a digit, Plus, Minus, Equal and ?, whose character
-// needs Shift on some layouts and not on others, and false for a letter and every named key.
+// Whether the keyboard layout decides whether Shift is held for the key: true for every character but the letters A to Z, because it
+// needs Shift on some layouts and not on others, and false for those letters and for a key that types no character. A letter such as é
+// counts as the layout's, because some layouts give it a key of its own and others put it on Shift.
 //
 pub fn layout_decides_shift(comptime key: []const u8) bool {
     std.debug.assert(key.len != 0);
@@ -125,22 +123,7 @@ pub fn layout_decides_shift(comptime key: []const u8) bool {
     if (key.len == 1 and std.ascii.isAlphabetic(key[0])) {
         return false;
     }
-    if (key.len == 1 and std.ascii.isDigit(key[0])) {
-        return true;
-    }
-    if (std.mem.eql(u8, key, "?")) {
-        return true;
-    }
-    if (std.mem.eql(u8, key, "plus")) {
-        return true;
-    }
-    if (std.mem.eql(u8, key, "minus")) {
-        return true;
-    }
-    if (std.mem.eql(u8, key, "equal")) {
-        return true;
-    }
-    return false;
+    return key_character(key) != null;
 }
 
 //
@@ -165,6 +148,13 @@ const named_browser_key_codes = [_]struct { []const u8, []const u8 }{
     .{ "pagedown", "PageDown" },
     .{ "delete", "Delete" },
     .{ "backspace", "Backspace" },
+    .{ "insert", "Insert" },
+    .{ "printscreen", "PrintScreen" },
+    .{ "pause", "Pause" },
+    .{ "scrolllock", "ScrollLock" },
+    .{ "numlock", "NumLock" },
+    .{ "capslock", "CapsLock" },
+    .{ "contextmenu", "ContextMenu" },
 };
 
 //

@@ -68,6 +68,14 @@ test "the layout equal key gives its virtual key and whether it needs Shift" {
     try std.testing.expectEqual(@as(?accelerator.LayoutEqualKey, null), accelerator.layout_equal_key(0x0230));
 }
 
+test "a character key is told from a named one" {
+    try std.testing.expect(accelerator.is_character_key("h"));
+    try std.testing.expect(accelerator.is_character_key("/"));
+    try std.testing.expect(accelerator.is_character_key("é"));
+    try std.testing.expect(!accelerator.is_character_key("f1"));
+    try std.testing.expect(!accelerator.is_character_key("insert"));
+}
+
 test "shortcut text is written the Windows way" {
     var buffer: [64]u8 = undefined;
     try std.testing.expectEqualStrings("Ctrl+Shift+I", try accelerator.formatShortcut(&buffer, accelerator.modifier_control | accelerator.modifier_shift, "i"));
@@ -75,5 +83,8 @@ test "shortcut text is written the Windows way" {
     try std.testing.expectEqualStrings("Ctrl++", try accelerator.formatShortcut(&buffer, accelerator.modifier_control, "plus"));
     try std.testing.expectEqualStrings("Ctrl+0", try accelerator.formatShortcut(&buffer, accelerator.modifier_control, "0"));
     try std.testing.expectEqualStrings("Ctrl+Alt+Del", try accelerator.formatShortcut(&buffer, accelerator.modifier_control | accelerator.modifier_alt, "delete"));
+    try std.testing.expectEqualStrings("Ctrl+/", try accelerator.formatShortcut(&buffer, accelerator.modifier_control, "/"));
+    try std.testing.expectEqualStrings("Ctrl+é", try accelerator.formatShortcut(&buffer, accelerator.modifier_control, "é"));
+    try std.testing.expectEqualStrings("Shift+Ins", try accelerator.formatShortcut(&buffer, accelerator.modifier_shift, "insert"));
     try std.testing.expectError(error.UnknownKey, accelerator.formatShortcut(&buffer, 0, "nonsense"));
 }

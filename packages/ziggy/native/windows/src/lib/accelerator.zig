@@ -55,7 +55,7 @@ const NamedKey = struct {
 };
 
 //
-// Every key the core names that is not a letter, a digit or a function key.
+// Every key the core writes as a name, apart from the function keys.
 //
 const named_keys = [_]NamedKey{
     .{ .name = "plus", .display = "+", .virtual_key = 0xBB, .alternate_virtual_key = 0x6B },
@@ -75,7 +75,26 @@ const named_keys = [_]NamedKey{
     .{ .name = "pagedown", .display = "PgDn", .virtual_key = 0x22, .alternate_virtual_key = 0 },
     .{ .name = "delete", .display = "Del", .virtual_key = 0x2E, .alternate_virtual_key = 0 },
     .{ .name = "backspace", .display = "Backspace", .virtual_key = 0x08, .alternate_virtual_key = 0 },
+    .{ .name = "insert", .display = "Ins", .virtual_key = 0x2D, .alternate_virtual_key = 0 },
+    .{ .name = "printscreen", .display = "PrtScn", .virtual_key = 0x2C, .alternate_virtual_key = 0 },
+    .{ .name = "pause", .display = "Pause", .virtual_key = 0x13, .alternate_virtual_key = 0 },
+    .{ .name = "scrolllock", .display = "ScrLk", .virtual_key = 0x91, .alternate_virtual_key = 0 },
+    .{ .name = "numlock", .display = "NumLock", .virtual_key = 0x90, .alternate_virtual_key = 0 },
+    .{ .name = "capslock", .display = "CapsLock", .virtual_key = 0x14, .alternate_virtual_key = 0 },
+    .{ .name = "contextmenu", .display = "Menu", .virtual_key = 0x5D, .alternate_virtual_key = 0 },
 };
+
+//
+// Returns true when the core wrote the key as the character it types, and false when it wrote a name. Every name is ASCII and longer
+// than one byte.
+//
+pub fn is_character_key(key_name: []const u8) bool {
+    std.debug.assert(key_name.len != 0);
+    if (key_name.len == 1) {
+        return true;
+    }
+    return !std.ascii.isAscii(key_name[0]);
+}
 
 //
 // Returns the function key number (1 to 24) when the name is one, such as "f12", and null otherwise.
@@ -95,7 +114,7 @@ fn functionKeyNumber(key_name: []const u8) ?u32 {
 
 //
 // Builds the binding for the modifier bits and key name the core's parser gave. Returns null for a key name it does not
-// know.
+// know, and for a character other than a letter or a digit, whose virtual key only the keyboard layout gives.
 //
 pub fn bindingFor(modifiers: u32, key_name: []const u8) ?Binding {
     if (key_name.len == 1 and key_name[0] >= 'a' and key_name[0] <= 'z') {
@@ -227,6 +246,10 @@ pub fn formatShortcut(buffer: []u8, modifiers: u32, key_name: []const u8) ![]con
     }
     if (key_name.len == 1) {
         try writer.writeByte(std.ascii.toUpper(key_name[0]));
+        return writer.buffered();
+    }
+    if (is_character_key(key_name)) {
+        try writer.writeAll(key_name);
         return writer.buffered();
     }
     if (functionKeyNumber(key_name)) |number| {

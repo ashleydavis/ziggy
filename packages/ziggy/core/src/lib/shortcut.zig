@@ -3,8 +3,8 @@
 // native app reads shortcuts the same way and each only has to turn the result into its own platform's form.
 //
 // A shortcut is modifiers and one key joined by plus signs. The modifiers are CmdOrCtrl (Command on MacOS and Control
-// everywhere else), Cmd, Ctrl, Alt (also Option) and Shift. The key is a letter, a digit, a function key such as F12, `?`, or one
-// of Plus, Minus, Equal, Space, Enter, Tab, Escape, Up, Down, Left, Right, Home, End, PageUp, PageDown, Delete and Backspace.
+// everywhere else), Cmd, Ctrl, Alt (also Option) and Shift. The key is any single printable character, such as `/` or `?`, or the
+// name of a key: F1 to F24, Plus, Minus, Equal, Space, or a key that types no character, such as Enter, Up or Insert.
 //
 
 const std = @import("std");
@@ -30,8 +30,8 @@ pub const key_capacity: usize = 16;
 pub const Shortcut = extern struct {
     // Which modifier keys are held, as a mix of the modifier bits.
     modifiers: u32,
-    // The key's name, NUL terminated: a lower case letter or digit, a function key name, `?`, or one of the names listed above. `?`
-    // takes no modifiers, because a native app matches a fixed key while the key that types `?` changes with the keyboard layout.
+    // The key's name, NUL terminated: a printable character in UTF-8 (an ASCII letter in lower case), a function key name, or a name in
+    // named_keys. `+`, `-`, `=` and a space are always written as their names.
     key: [key_capacity]u8,
 };
 
@@ -43,15 +43,14 @@ pub const ParseError = error{
     UnknownModifier,
     MissingKey,
     UnknownKey,
-    // `?` cannot be matched with a modifier: the key that types it changes with the keyboard layout, so only a native app's fixed
-    // key could match it.
-    ModifierWithQuestionMark,
 };
 
 //
 // Parses shortcut text. CmdOrCtrl becomes Command on MacOS and Control elsewhere, decided by what the core was built for.
 //
 pub fn parse(text: []const u8) ParseError!Shortcut {
+    // Builds parse shortcuts at compile time, where the loops over the key names pass the default limit.
+    @setEvalBranchQuota(100_000);
     if (text.len == 0) {
         return error.EmptyShortcut;
     }
@@ -59,11 +58,20 @@ pub fn parse(text: []const u8) ParseError!Shortcut {
         .modifiers = 0,
         .key = std.mem.zeroes([key_capacity]u8),
     };
+    if (std.mem.eql(u8, text, "+")) {
+        try writeKey(&result.key, "+");
+        return result;
+    }
+    // A shortcut whose key is the plus sign itself, such as "Ctrl++": the last plus is the key and the one before it joins.
+    var joined_text = text;
+    if (text.len > 2 and std.mem.endsWith(u8, text, "++")) {
+        joined_text = text[0 .. text.len - 2];
+    }
     var key_text: ?[]const u8 = null;
-    var parts = std.mem.splitScalar(u8, text, '+');
+    var parts = std.mem.splitScalar(u8, joined_text, '+');
     while (parts.next()) |part| {
         if (key_text != null) {
-            // Anything after the key means the key itself was a modifier name or a plus sign that was not spelled Plus.
+            // Anything after the key means the shortcut has more than one key, or a modifier after its key.
             return error.UnknownKey;
         }
         if (std.ascii.eqlIgnoreCase(part, "CmdOrCtrl") or std.ascii.eqlIgnoreCase(part, "CommandOrControl")) {
@@ -85,20 +93,60 @@ pub fn parse(text: []const u8) ParseError!Shortcut {
             key_text = part;
         }
     }
+    if (joined_text.len != text.len) {
+        if (key_text != null) {
+            return error.UnknownKey;
+        }
+        key_text = "+";
+    }
     const key = key_text orelse {
         return error.MissingKey;
     };
     try writeKey(&result.key, key);
-    if (result.key[0] == '?' and result.key[1] == 0 and result.modifiers != 0) {
-        return error.ModifierWithQuestionMark;
-    }
     return result;
 }
 
+//
+// The keys written as a name: those that type no character, and those whose character has a name so each has one spelling.
+//
 const named_keys = [_][]const u8{
-    "plus", "minus", "equal", "space", "enter", "tab", "escape", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "delete", "backspace",
+    "plus", "minus", "equal", "space", "enter", "tab", "escape", "up", "down", "left", "right", "home", "end", "pageup", "pagedown", "delete", "backspace", "insert", "printscreen", "pause", "scrolllock", "numlock", "capslock", "contextmenu",
 };
 
+//
+// The characters that have a name in named_keys, so `Ctrl+-` and `Ctrl+Minus` parse to the same key and count as the same key press.
+//
+const named_characters = [_]struct { []const u8, []const u8 }{
+    .{ "+", "plus" },
+    .{ "-", "minus" },
+    .{ "=", "equal" },
+    .{ " ", "space" },
+};
+
+//
+// Returns true when the text is one printable character in UTF-8, so a shortcut can be on any key that types a character.
+//
+fn is_printable_character(text: []const u8) bool {
+    std.debug.assert(text.len != 0);
+    const length = std.unicode.utf8ByteSequenceLength(text[0]) catch {
+        return false;
+    };
+    if (length != text.len) {
+        return false;
+    }
+    const code_point = std.unicode.utf8Decode(text) catch {
+        return false;
+    };
+    // The control characters are 0 to 0x1F and 0x7F to 0x9F.
+    if (code_point < 0x20) {
+        return false;
+    }
+    return code_point < 0x7F or code_point > 0x9F;
+}
+
+//
+// Writes the key's name into the parsed shortcut, or fails when the text is not a key.
+//
 fn writeKey(destination: *[key_capacity]u8, key: []const u8) ParseError!void {
     if (key.len == 0) {
         return error.MissingKey;
@@ -107,8 +155,14 @@ fn writeKey(destination: *[key_capacity]u8, key: []const u8) ParseError!void {
         destination[0] = std.ascii.toLower(key[0]);
         return;
     }
-    if (key.len == 1 and key[0] == '?') {
-        destination[0] = '?';
+    for (named_characters) |entry| {
+        if (std.mem.eql(u8, key, entry[0])) {
+            @memcpy(destination[0..entry[1].len], entry[1]);
+            return;
+        }
+    }
+    if (is_printable_character(key)) {
+        @memcpy(destination[0..key.len], key);
         return;
     }
     if ((key[0] == 'F' or key[0] == 'f') and key.len >= 2 and key.len <= 3) {
@@ -134,7 +188,7 @@ fn writeKey(destination: *[key_capacity]u8, key: []const u8) ParseError!void {
 }
 
 //
-// How each key name parse writes is shown to the user, for the names that are not a letter, a digit or a function key.
+// How each key name parse writes is shown to the user, for the names that are not a character or a function key.
 //
 const key_display_names = [_]struct { []const u8, []const u8 }{
     .{ "plus", "+" },
@@ -154,6 +208,13 @@ const key_display_names = [_]struct { []const u8, []const u8 }{
     .{ "pagedown", "PageDown" },
     .{ "delete", "Delete" },
     .{ "backspace", "Backspace" },
+    .{ "insert", "Insert" },
+    .{ "printscreen", "PrintScreen" },
+    .{ "pause", "Pause" },
+    .{ "scrolllock", "ScrollLock" },
+    .{ "numlock", "NumLock" },
+    .{ "capslock", "CapsLock" },
+    .{ "contextmenu", "ContextMenu" },
 };
 
 //
@@ -162,6 +223,8 @@ const key_display_names = [_]struct { []const u8, []const u8 }{
 // as F and its number, and Plus, Minus and Equal as the sign. Fails with error.WriteFailed when the buffer is too small.
 //
 pub fn writeDisplayText(buffer: []u8, parsed: Shortcut, os_tag: std.Target.Os.Tag) ![]const u8 {
+    // Builds write the menu's shortcuts at compile time, where the loops over the key names pass the default limit.
+    @setEvalBranchQuota(100_000);
     var writer = std.Io.Writer.fixed(buffer);
     if (os_tag == .macos) {
         if (parsed.modifiers & modifier_ctrl != 0) {
@@ -216,7 +279,7 @@ pub fn writeDisplayText(buffer: []u8, parsed: Shortcut, os_tag: std.Target.Os.Ta
 //
 // Whether the shortcut is a typing shortcut: one with no Ctrl, Alt or Cmd whose key is not a function key. A focused text box types,
 // moves its cursor or extends its selection with every such key, so the frontend runs these and only while no text box has the focus.
-// A parsed `?` has no modifiers and is not a function key, so it is a typing shortcut.
+// A character with no modifiers, such as `?`, is a typing shortcut.
 //
 pub fn is_text_box_key(parsed: Shortcut) bool {
     const key = std.mem.sliceTo(&parsed.key, 0);

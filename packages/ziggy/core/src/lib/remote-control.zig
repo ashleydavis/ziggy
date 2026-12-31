@@ -527,7 +527,9 @@ const Connection = struct {
         }
         if (std.mem.eql(u8, name, "press-key")) {
             // Presses a key as a user does, through the native app, so the press takes the path a real one takes and a shortcut that is
-            // broken for a user fails. The key is written as a shortcut, such as CmdOrCtrl+Plus.
+            // broken for a user fails. The key is written as a shortcut, such as CmdOrCtrl+Plus. The reply is sent once the page has
+            // handled the key: the web view passes a key to the page after the native app has delivered it, so without the wait the
+            // next command could reach the page before the key.
             const key = json.getString(command, "key") orelse {
                 return try allocator.dupe(u8, "{\"error\":\"InvalidCommand\"}");
             };
@@ -541,6 +543,11 @@ const Connection = struct {
                 return try allocator.dupe(u8, "{\"error\":\"NativeCallMissing\"}");
             }
             try self.waitForUi(io, allocator);
+            const watching = try self.callUi(io, allocator, "{\"command\":\"watch-key-press\"}");
+            defer allocator.free(watching);
+            if (!std.mem.eql(u8, watching, "{\"ok\":true}")) {
+                return try allocator.dupe(u8, watching);
+            }
             // The native app's result comes back on the connection's own queue.
             try native.app.call(io, allocator, .{
                 .key_press = key,
@@ -563,7 +570,15 @@ const Connection = struct {
                     .@"error" = reason,
                 }, .{ .emit_null_optional_fields = false });
             }
-            return try allocator.dupe(u8, "{\"ok\":true}");
+            const handled = try self.callUi(io, allocator, "{\"command\":\"wait-key-press\"}");
+            defer allocator.free(handled);
+            if (std.mem.eql(u8, handled, "{\"error\":\"UiDidNotAnswer\"}")) {
+                return try std.json.Stringify.valueAlloc(allocator, .{
+                    .@"error" = "the native app pressed the key, and the page did not get it",
+                    .key = key,
+                }, .{ .emit_null_optional_fields = false });
+            }
+            return try allocator.dupe(u8, handled);
         }
         if (std.mem.eql(u8, name, "drop")) {
             // Records a drop of files, as the native app does when the user drops files on the window, so a test can use getPathForFile

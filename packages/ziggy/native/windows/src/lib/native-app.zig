@@ -1756,11 +1756,18 @@ fn pasteInvoke(this: [*c]c.ICoreWebView2CallDevToolsProtocolMethodCompletedHandl
 }
 
 //
-// The character the key name types, for a key whose key is a character rather than a fixed virtual key, or null for any other key.
+// The character the key name types as one UTF-16 code unit, which VkKeyScanExW takes, or null for a key that types none and for a
+// character that needs two code units.
 //
 fn press_key_character(key_name: []const u8) ?u16 {
-    if (key_name.len == 1) {
-        return key_name[0];
+    if (accelerator_lib.is_character_key(key_name)) {
+        const code_point = std.unicode.utf8Decode(key_name) catch {
+            std.debug.panic("the core wrote a key that is not one UTF-8 character: {s}", .{key_name});
+        };
+        if (code_point > std.math.maxInt(u16)) {
+            return null;
+        }
+        return @intCast(code_point);
     }
     if (std.mem.eql(u8, key_name, "plus")) {
         return '+';
@@ -1802,29 +1809,8 @@ fn press_key(native_app: *NativeApp, reply: u64, key: []const u8) void {
         return;
     }
     const key_name = std.mem.sliceTo(&parsed.key, 0);
-    var binding: accelerator_lib.Binding = undefined;
-    if (accelerator_lib.bindingFor(parsed.modifiers, key_name)) |found| {
-        binding = found;
-    }
-    else if (std.mem.eql(u8, key_name, "?")) {
-        const scan = c.VkKeyScanExW('?', c.GetKeyboardLayout(0));
-        if (scan == -1) {
-            press_key_fail(native_app, reply, "the keyboard has no key for {s}", .{key});
-            return;
-        }
-        const scan_value: u16 = @bitCast(scan);
-        binding = .{
-            .modifiers = parsed.modifiers,
-            .virtual_key = @as(u8, @truncate(scan_value)),
-            .alternate_virtual_key = 0,
-            .shift_optional = true,
-        };
-    }
-    else {
-        press_key_fail(native_app, reply, "the native app has no key for {s}", .{key});
-        return;
-    }
     var layout_shift = false;
+    var layout_virtual_key: ?u32 = null;
     if (press_key_character(key_name)) |character| {
         const scan = c.VkKeyScanExW(character, c.GetKeyboardLayout(0));
         if (scan == -1) {
@@ -1832,7 +1818,29 @@ fn press_key(native_app: *NativeApp, reply: u64, key: []const u8) void {
             return;
         }
         const scan_value: u16 = @bitCast(scan);
+        // The high byte has bit 0 for Shift, bit 1 for Ctrl and bit 2 for Alt. AltGr is Ctrl and Alt.
+        if (scan_value & 0x0600 != 0) {
+            press_key_fail(native_app, reply, "the keyboard types {s} only with Ctrl or Alt held, such as with AltGr, which the native app cannot press", .{key});
+            return;
+        }
         layout_shift = scan_value & 0x0100 != 0;
+        layout_virtual_key = @as(u8, @truncate(scan_value));
+    }
+    var binding: accelerator_lib.Binding = undefined;
+    if (accelerator_lib.bindingFor(parsed.modifiers, key_name)) |found| {
+        binding = found;
+    }
+    else if (layout_virtual_key) |virtual_key| {
+        binding = .{
+            .modifiers = parsed.modifiers,
+            .virtual_key = virtual_key,
+            .alternate_virtual_key = 0,
+            .shift_optional = true,
+        };
+    }
+    else {
+        press_key_fail(native_app, reply, "the native app has no key for {s}", .{key});
+        return;
     }
     var modifiers = binding.modifiers;
     if (layout_shift) {

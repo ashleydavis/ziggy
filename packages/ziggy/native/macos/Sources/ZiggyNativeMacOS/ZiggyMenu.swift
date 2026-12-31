@@ -244,7 +244,7 @@ final class ZiggyMenu: NSObject {
         return ZiggyShortcutKey(keyEquivalent: ZiggyMenu.keyEquivalent(forKeyName: keyName), modifiers: mask)
     }
 
-    // The key equivalent text for the core's key name: the character itself for a letter or digit, and the character AppKit
+    // The key equivalent text for the core's key name: the character itself for a key that types one, and the character AppKit
     // uses for a named key. "plus" is "+", the character a Command and plus shortcut is written with in a menu.
     static func keyEquivalent(forKeyName name: String) -> String {
         if name.count == 1 {

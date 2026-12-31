@@ -1320,11 +1320,18 @@ fn press_key(native_app: *NativeApp, reply: u64, key: []const u8) void {
     if (!z.ziggy_parse_accelerator(key.ptr, key.len, &parsed)) {
         return press_key_result(native_app, reply, "the native app cannot press {s}", .{key});
     }
-    var name_buffer: [32]u8 = undefined;
-    const key_name = menu_keys.gdkKeyName(&name_buffer, std.mem.sliceTo(&parsed.key, 0)) catch {
-        return press_key_result(native_app, reply, "GTK has no key for {s}", .{key});
-    };
-    const keyval = c.gdk_keyval_from_name(key_name.ptr);
+    const core_key = std.mem.sliceTo(&parsed.key, 0);
+    var keyval: c_uint = 0;
+    if (menu_keys.character_code_point(core_key)) |code_point| {
+        keyval = c.gdk_unicode_to_keyval(code_point);
+    }
+    else {
+        var name_buffer: [32]u8 = undefined;
+        const key_name = menu_keys.gdkKeyName(&name_buffer, core_key) catch {
+            return press_key_result(native_app, reply, "GTK has no key for {s}", .{key});
+        };
+        keyval = c.gdk_keyval_from_name(key_name.ptr);
+    }
     if (keyval == 0) {
         return press_key_result(native_app, reply, "GTK has no key for {s}", .{key});
     }
@@ -1346,6 +1353,11 @@ fn press_key(native_app: *NativeApp, reply: u64, key: []const u8) void {
     } orelse {
         return press_key_result(native_app, reply, "the keyboard has no key for {s}", .{key});
     };
+    // Level 0 needs no modifier and level 1 needs Shift. A higher level needs a key such as AltGr, which the press does not hold, so it
+    // would type another character.
+    if (key_entry.level > 1) {
+        return press_key_result(native_app, reply, "the keyboard types {s} only with a modifier such as AltGr, which the native app cannot press", .{key});
+    }
     var core_modifiers: u32 = parsed.modifiers;
     if (key_entry.level == 1) {
         core_modifiers |= z.ZIGGY_MOD_SHIFT;

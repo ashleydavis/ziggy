@@ -170,9 +170,8 @@ enum {
 typedef struct ziggy_accelerator {
     // Which modifier keys are held, as a mix of the ZIGGY_MOD_ bits.
     uint32_t modifiers;
-    // The key's name, NUL terminated: a lower case letter or digit, a function key name such as "f12", "?", or a name such as
-    // "plus", "minus", "equal", "space", "enter", "tab", "escape", "up", "down", "left", "right", "home", "end", "pageup",
-    // "pagedown", "delete" or "backspace".
+    // The key's name, NUL terminated: the printable character the key types, in UTF-8 (a letter from A to Z in lower case), a function
+    // key name such as "f12", or a name such as "plus", "minus", "equal", "space", "enter", "up" or "insert".
     char key[16];
 } ziggy_accelerator;
 
